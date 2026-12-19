@@ -1,0 +1,48 @@
+{
+  "source_sha256": "5485a622bf8aef28ae3bd89d770e32876cce889da96acfcfea543fcdafa87e5c",
+  "sprites": {
+    "pink_idle": {
+      "source": "spr_pink_idle",
+      "frames": 5,
+      "width": 41,
+      "height": 42
+    },
+    "pink_attack": {
+      "source": "spr_pink_front_throw_bomb",
+      "frames": 17,
+      "width": 44,
+      "height": 91
+    },
+    "pink_hurt": {
+      "source": "spr_pink_very_hurt",
+      "frames": 5,
+      "width": 46,
+      "height": 32
+    },
+    "ghost_idle": {
+      "source": "spr_pinkghost_blush",
+      "frames": 2,
+      "width": 112,
+      "height": 116
+    },
+    "ghost_attack": {
+      "source": "spr_pinkghost_yell_full",
+      "frames": 2,
+      "width": 145,
+      "height": 156
+    },
+    "ghost_hurt": {
+      "source": "spr_pinkghost_sad",
+      "frames": 2,
+      "width": 112,
+      "height": 116
+    },
+    "background": {
+      "source": "spr_pink_curtain",
+      "frames": 1,
+      "width": 32,
+      "height": 32
+    }
+  },
+  "music_sha256": "ac576c0be7daab01f3e87c2dc83b41bc0b4bc1239e4c53c6f417cf3a6cb9991c"
+}

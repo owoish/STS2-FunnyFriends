@@ -1,0 +1,11 @@
+[gd_scene format=3]
+[node name="PinkBoss" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+[node name="pink" type="Marker2D" parent="."]
+position = Vector2(1230, 740)
+[node name="ghost" type="Marker2D" parent="."]
+position = Vector2(1590, 650)

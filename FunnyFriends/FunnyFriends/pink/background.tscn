@@ -1,0 +1,165 @@
+[gd_scene load_steps=10 format=3]
+[ext_resource type="Script" path="res://src/Core/Nodes/Rooms/NCombatBackground.cs" id="1"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/stage-audience.tres" id="2"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/stage-top-fans.tres" id="3"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/stage-sign.tres" id="4"]
+
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/stage-petal.tres" id="5"]
+[sub_resource type="Gradient" id="PetalFade"]
+offsets = PackedFloat32Array(0, 0.1, 0.85, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0)
+[sub_resource type="Gradient" id="PetalColors"]
+colors = PackedColorArray(0.78, 0.10, 0.43, 0.8, 1, 0.42, 0.73, 1)
+[sub_resource type="Animation" id="StageMotion"]
+resource_name = "stage_motion"
+length = 10.0
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/path = NodePath("Audience:position")
+tracks/0/interp = 1
+tracks/0/keys = {
+"times": PackedFloat32Array(0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.8, 5.1, 5.4, 5.7, 6.0, 6.3, 6.6, 6.9, 7.2, 7.5, 7.8, 8.1, 8.4, 8.7, 9.0, 9.3, 9.6, 9.9, 10),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782), Vector2(-226, 778), Vector2(-220, 782), Vector2(-214, 774), Vector2(-220, 782)]
+}
+tracks/1/type = "value"
+tracks/1/path = NodePath("TopFans:position")
+tracks/1/interp = 1
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 2.5, 5, 7.5, 10),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1),
+"update": 0,
+"values": [Vector2(-520, 70), Vector2(-508, 73), Vector2(-520, 70), Vector2(-532, 67), Vector2(-520, 70)]
+}
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {&"stage_motion": SubResource("StageMotion")}
+
+[node name="PinkStage" type="Control"]
+script = ExtResource("1")
+top_level = true
+z_index = -20
+z_as_relative = false
+offset_right = 1920.0
+offset_bottom = 1080.0
+clip_contents = true
+mouse_filter = 2
+[node name="Black" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
+[node name="StageCanvas" type="Node2D" parent="."]
+[node name="TopFans" type="Control" parent="StageCanvas"]
+offset_left = -520.0
+offset_top = 70.0
+offset_right = 2800.0
+offset_bottom = 190.0
+clip_contents = true
+mouse_filter = 2
+
+[node name="Tile0" type="Sprite2D" parent="StageCanvas/TopFans"]
+position = Vector2(0, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("3")
+
+[node name="Tile1" type="Sprite2D" parent="StageCanvas/TopFans"]
+position = Vector2(741, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("3")
+
+[node name="Tile2" type="Sprite2D" parent="StageCanvas/TopFans"]
+position = Vector2(1482, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("3")
+
+[node name="Tile3" type="Sprite2D" parent="StageCanvas/TopFans"]
+position = Vector2(2223, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("3")
+
+[node name="Tile4" type="Sprite2D" parent="StageCanvas/TopFans"]
+position = Vector2(2964, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("3")
+
+[node name="Sign" type="Sprite2D" parent="StageCanvas"]
+position = Vector2(960, 228)
+scale = Vector2(3, 3)
+texture_filter = 1
+texture = ExtResource("4")
+[node name="Petals" type="CPUParticles2D" parent="StageCanvas"]
+texture_filter = 1
+emitting = true
+amount = 24
+lifetime = 15.0
+lifetime_randomness = 0.3
+preprocess = 15.0
+randomness = 0.75
+use_fixed_seed = false
+local_coords = true
+texture = ExtResource("5")
+position = Vector2(1800, -100)
+emission_shape = 3
+emission_rect_extents = Vector2(850, 320)
+direction = Vector2(-1, 0.55)
+spread = 14.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 100.0
+initial_velocity_max = 170.0
+angle_min = -60.0
+angle_max = 60.0
+angular_velocity_min = -35.0
+angular_velocity_max = 35.0
+scale_amount_min = 2.0
+scale_amount_max = 4.0
+color_ramp = SubResource("PetalFade")
+color_initial_ramp = SubResource("PetalColors")
+
+[node name="Audience" type="Node2D" parent="StageCanvas"]
+position = Vector2(-220, 782)
+
+[node name="Tile0" type="Sprite2D" parent="StageCanvas/Audience"]
+position = Vector2(-1821, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("2")
+
+[node name="Tile1" type="Sprite2D" parent="StageCanvas/Audience"]
+position = Vector2(0, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("2")
+
+[node name="Tile2" type="Sprite2D" parent="StageCanvas/Audience"]
+position = Vector2(1821, 0)
+scale = Vector2(3, 3)
+centered = false
+texture_filter = 1
+texture = ExtResource("2")
+
+[node name="StageAnimation" type="AnimationPlayer" parent="StageCanvas"]
+libraries = {&"": SubResource("Library")}
+autoplay = "stage_motion"
+[node name="Layer_00" type="Control" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2
+[node name="Foreground" type="Control" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2

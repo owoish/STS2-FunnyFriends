@@ -1,0 +1,6 @@
+{
+  "FUNNYFRIENDS-GROUND_ATTACK.title": "对地攻击",
+  "FUNNYFRIENDS-GROUND_ATTACK.description": "这个敌人将进行[gold]对地攻击[/gold]，造成[blue]{Damage}[/blue]点伤害。如果你具有[gold]飞行[/gold]，该伤害不会生效。",
+  "FUNNYFRIENDS-LOST_DEBUFF.title": "强力负面效果",
+  "FUNNYFRIENDS-LOST_DEBUFF.description": "这个敌人将对你施加一个极其强大的负面效果。"
+}

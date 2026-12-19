@@ -1,0 +1,32 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="SpriteFrames" path="res://FunnyFriends/pink/pink_frames.tres" id="1"]
+[node name="pink" type="Node2D"]
+[node name="Visuals" type="AnimatedSprite2D" parent="."]
+unique_name_in_owner = true
+texture_filter = 1
+position = Vector2(0, -105.0)
+scale = Vector2(5, 5)
+sprite_frames = ExtResource("1")
+animation = &"idle"
+autoplay = "idle"
+[node name="Bounds" type="Control" parent="."]
+unique_name_in_owner = true
+offset_left = -102.5
+offset_top = -210
+offset_right = 102.5
+mouse_filter = 2
+[node name="IntentPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -265)
+[node name="CenterPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -105.0)
+[node name="OrbPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -300)
+[node name="TalkPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -230)
+[node name="FormVfx" type="Control" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2

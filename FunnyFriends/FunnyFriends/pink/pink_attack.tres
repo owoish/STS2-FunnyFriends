@@ -1,0 +1,31 @@
+[gd_resource type="AnimatedTexture" load_steps=10 format=3]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_00.tres" id="1"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_01.tres" id="2"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_02.tres" id="3"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_03.tres" id="4"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_04.tres" id="5"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_05.tres" id="6"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_06.tres" id="7"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_07.tres" id="8"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/pink_attack_08.tres" id="9"]
+[resource]
+frames = 9
+speed_scale = 1.0
+frame_0/texture = ExtResource("1")
+frame_0/duration = 0.100000
+frame_1/texture = ExtResource("2")
+frame_1/duration = 0.100000
+frame_2/texture = ExtResource("3")
+frame_2/duration = 0.100000
+frame_3/texture = ExtResource("4")
+frame_3/duration = 0.100000
+frame_4/texture = ExtResource("5")
+frame_4/duration = 0.100000
+frame_5/texture = ExtResource("6")
+frame_5/duration = 0.100000
+frame_6/texture = ExtResource("7")
+frame_6/duration = 0.100000
+frame_7/texture = ExtResource("8")
+frame_7/duration = 0.100000
+frame_8/texture = ExtResource("9")
+frame_8/duration = 0.100000

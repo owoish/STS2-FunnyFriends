@@ -1,0 +1,71 @@
+{
+  "pink_hurt": {
+    "source": "pink-hurt.gif",
+    "sha256": "bdce06a522beb3dabf2129236ee7d1a87545f4e582cda6c71a3cee23fdb6e471",
+    "frames": 25,
+    "width": 76,
+    "height": 179,
+    "durations": [
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.23
+    ],
+    "duration": 0.95
+  },
+  "ghost_idle": {
+    "source": "ghost-idle.gif",
+    "sha256": "1ab6bc174841b8f41b846a4ec5408f2e140b83a384fc7db921abe8de5c0ff0e1",
+    "frames": 5,
+    "width": 82,
+    "height": 84,
+    "durations": [
+      0.2,
+      0.2,
+      0.2,
+      0.2,
+      0.2
+    ],
+    "duration": 1.0
+  },
+  "pink_attack": {
+    "source": "pink-attack.gif",
+    "sha256": "5870e293037cfb2c644bd236d6d70a04d8d7dda62a495348e68b946e77a10a7a",
+    "frames": 9,
+    "width": 100,
+    "height": 130,
+    "durations": [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+    ],
+    "duration": 0.9
+  }
+}

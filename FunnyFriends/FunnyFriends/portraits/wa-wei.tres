@@ -1,0 +1,22 @@
+[gd_resource type="AnimatedTexture" load_steps=7 format=3]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-00.png" id="1"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-01.png" id="2"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-02.png" id="3"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-03.png" id="4"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-04.png" id="5"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/portraits/wa-wei/wa-wei-05.png" id="6"]
+[resource]
+frames = 6
+speed_scale = 1.0
+frame_0/texture = ExtResource("1")
+frame_0/duration = 0.040000
+frame_1/texture = ExtResource("2")
+frame_1/duration = 0.040000
+frame_2/texture = ExtResource("3")
+frame_2/duration = 0.040000
+frame_3/texture = ExtResource("4")
+frame_3/duration = 0.040000
+frame_4/texture = ExtResource("5")
+frame_4/duration = 0.040000
+frame_5/texture = ExtResource("6")
+frame_5/duration = 0.040000

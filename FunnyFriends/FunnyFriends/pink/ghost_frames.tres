@@ -1,0 +1,8 @@
+[gd_resource type="SpriteFrames" load_steps=6 format=3]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/ghost_idle_00.tres" id="1"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/ghost_idle_01.tres" id="2"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/ghost_idle_02.tres" id="3"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/ghost_idle_03.tres" id="4"]
+[ext_resource type="Texture2D" path="res://FunnyFriends/pink/imported/ghost_idle_04.tres" id="5"]
+[resource]
+animations = [{"frames": [{"duration": 0.200000, "texture": ExtResource("1")}, {"duration": 0.200000, "texture": ExtResource("2")}, {"duration": 0.200000, "texture": ExtResource("3")}, {"duration": 0.200000, "texture": ExtResource("4")}, {"duration": 0.200000, "texture": ExtResource("5")}], "loop": true, "name": &"idle", "speed": 1.0}]

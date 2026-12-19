@@ -1,0 +1,20 @@
+{
+  "audience": {
+    "source": "audience.png",
+    "width": 607,
+    "height": 112,
+    "sha256": "2a375a4184acec1b4a2cd6fc4cf0e2397223d697af927dbf2731a78a0e25e7f5"
+  },
+  "top-fans": {
+    "source": "top-fans.png",
+    "width": 247,
+    "height": 58,
+    "sha256": "3a5c79ed11e820ca197c9d8c01607b198b465f9250c1c00e2bb0c373830a69fb"
+  },
+  "sign": {
+    "source": "sign.png",
+    "width": 238,
+    "height": 106,
+    "sha256": "51fea5514dff2970d5bad0a673990ec4a2000f075949ed8c0a50bf7429c749e1"
+  }
+}

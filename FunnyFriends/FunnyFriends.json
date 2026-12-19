@@ -1,0 +1,12 @@
+{
+  "id": "FunnyFriends",
+  "name": "损友尖塔 / Funny Friends",
+  "author": "Funny Friends",
+  "description": "戴夫与植物、损友遗物和卡牌、第二幕 Boss Pink 与隐藏第四幕童军领队。基于 BaseLib，支持多人联机。",
+  "version": "v0.2.44",
+  "min_game_version": "0.114.0",
+  "has_pck": true,
+  "has_dll": true,
+  "dependencies": [{ "id": "BaseLib", "min_version": "3.4.8" }],
+  "affects_gameplay": true
+}

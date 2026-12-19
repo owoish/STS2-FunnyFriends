@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/.godot/
+**/resource-parsed/
+__pycache__/
+*.user
+*.log
+dist/
+build.ps1
+build_*.py
+extract_pink.py
+import_pink_gifs.py
+import_wa_wei_gif.ps1
