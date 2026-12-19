@@ -1,5 +1,5 @@
 {
   "FUNNYFRIENDS-PINK_DOG.title": "狗",
-  "FUNNYFRIENDS-PINK_DOG.description": "这张牌在你手中时，若你打出另一张牌，移除[gold]狗[/gold]并失去[blue]2[/blue]点最大生命值。打出这张牌时直接移除[gold]狗[/gold]。",
+  "FUNNYFRIENDS-PINK_DOG.description": "这张牌在你手中时，若你打出另一张牌，移除[gold]狗[/gold]并失去[blue]2[/blue]点生命值。打出这张牌时直接移除[gold]狗[/gold]。",
   "FUNNYFRIENDS-PINK_DOG.extraCardText": "[gold]狗[/gold]。"
 }

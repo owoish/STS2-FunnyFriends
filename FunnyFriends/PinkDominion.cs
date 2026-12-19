@@ -44,7 +44,8 @@ public sealed class PinkDog : AfflictionModel, ICustomModel
         // Consume the mark before HP-loss hooks can trigger another card play.
         CardCmd.ClearAffliction(marked);
         if (LocalContext.IsMe(play.Player)) PinkSounds.Play(PinkSounds.Dog);
-        await CreatureCmd.LoseMaxHp(new ThrowingPlayerChoiceContext(), play.Player.Creature, 2, cardSource: null);
+        await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), play.Player.Creature, 2,
+            ValueProp.Unblockable | ValueProp.Unpowered, null, null);
     }
 
     public override Task AfterSideTurnEnd(PlayerChoiceContext context, CombatSide side, IEnumerable<Creature> participants)

@@ -71,22 +71,25 @@ static class PinkDominionChecks
             await Hook.AfterPlayerTurnStart(state, context, teammate);
             Check(teammateDefend.Affliction is PinkDog, "each player receives a separate Dog");
 
-            var ownerHp = owner.Creature.MaxHp;
-            var teammateHp = teammate.Creature.MaxHp;
-            teammate.Creature.SetCurrentHpInternal(teammateHp - 3);
+            var ownerMaxHp = owner.Creature.MaxHp;
+            var ownerHp = owner.Creature.CurrentHp;
+            var teammateMaxHp = teammate.Creature.MaxHp;
+            var teammateHp = teammateMaxHp - 3;
+            teammate.Creature.SetCurrentHpInternal(teammateHp);
             var otherTeammateCard = state.CreateCard<DefendIronclad>(teammate);
             await CardPileCmd.Add(otherTeammateCard, PileType.Play);
             await Hook.BeforeCardPlayed(state, NewPlay(otherTeammateCard));
             Check(teammateDefend.Affliction == null && teammateDefend.Pile?.Type == PileType.Hand
-                && teammate.Creature.MaxHp == teammateHp - 2,
-                "playing a different card immediately clears Dog in hand and costs two max HP");
-            Check(ownerDefend.Affliction is PinkDog && owner.Creature.MaxHp == ownerHp,
+                && teammate.Creature.CurrentHp == teammateHp - 2
+                && teammate.Creature.MaxHp == teammateMaxHp,
+                "playing a different card immediately clears Dog in hand and costs two HP without reducing max HP");
+            Check(ownerDefend.Affliction is PinkDog && owner.Creature.CurrentHp == ownerHp && owner.Creature.MaxHp == ownerMaxHp,
                 "one player's play does not trigger Dog in a teammate's hand");
             await Hook.BeforeCardPlayed(state, NewPlay(otherTeammateCard));
-            Check(teammate.Creature.MaxHp == teammateHp - 2, "the consumed Dog does not charge twice");
+            Check(teammate.Creature.CurrentHp == teammateHp - 2, "the consumed Dog does not charge twice");
             await CardPileCmd.Add(ownerDefend, PileType.Play);
             await Hook.BeforeCardPlayed(state, NewPlay(ownerDefend));
-            Check(ownerDefend.Affliction == null && owner.Creature.MaxHp == ownerHp,
+            Check(ownerDefend.Affliction == null && owner.Creature.CurrentHp == ownerHp,
                 "playing the marked card clears Dog safely");
 
             await CardPileCmd.Add(ownerDefend, PileType.Hand);
@@ -96,7 +99,7 @@ static class PinkDominionChecks
             var otherOwnerCard = state.CreateCard<DefendIronclad>(owner);
             await CardPileCmd.Add(otherOwnerCard, PileType.Play);
             await Hook.BeforeCardPlayed(state, NewPlay(otherOwnerCard));
-            Check(ownerDefend.Affliction is PinkDog && owner.Creature.MaxHp == ownerHp,
+            Check(ownerDefend.Affliction is PinkDog && owner.Creature.CurrentHp == ownerHp,
                 "a marked card outside the hand does not trigger on another play");
             await Hook.AfterSideTurnEnd(state, CombatSide.Player, [owner.Creature]);
             Check(ownerDefend.Affliction == null && teammateDefend.Affliction is PinkDog,
