@@ -377,15 +377,20 @@ internal static class ZodiacChecks
         var tarotIds = TarotCards.All.Select(c => c.Id).ToHashSet();
         var foolCreature = SpawnPet<FoolShooter>();
         var fool = (FoolShooter)foolCreature.Monster!;
-        check(foolCreature.MaxHp == 60 && foolCreature.CurrentHp == 60 && foolCreature.PetOwner == player,
-            "FoolShooter spawns as 60-HP pet owned by player");
+        await fool.ApplyDisplayPower(context);
+        check(foolCreature.MaxHp == 60 && foolCreature.CurrentHp == 60 && foolCreature.PetOwner == player
+            && foolCreature.GetPower<FoolShooterPower>()?.Amount == 2,
+            "FoolShooter spawns as 60-HP pet with display buff");
         int handBeforeTarot = PileType.Hand.GetPile(player).Cards.Count;
         await fool.AfterPlayerTurnStart(context, player);
-        check(PileType.Hand.GetPile(player).Cards.Count == handBeforeTarot, "FoolShooter does not grant Tarot on turn 1");
+        check(PileType.Hand.GetPile(player).Cards.Count == handBeforeTarot
+            && foolCreature.GetPower<FoolShooterPower>()?.Amount == 1,
+            "FoolShooter does not grant Tarot on turn 1 and counts down buff");
         await fool.AfterPlayerTurnStart(context, player);
         check(PileType.Hand.GetPile(player).Cards.Count == handBeforeTarot + 1
-            && tarotIds.Contains(PileType.Hand.GetPile(player).Cards.Last().Id),
-            "FoolShooter grants a random Tarot card every 2 turns");
+            && tarotIds.Contains(PileType.Hand.GetPile(player).Cards.Last().Id)
+            && foolCreature.GetPower<FoolShooterPower>()?.Amount == 2,
+            "FoolShooter grants a random Tarot card every 2 turns and resets buff");
         await fool.AfterDamageReceived(context, player.Creature, new DamageResult(player.Creature, ValueProp.Move) { UnblockedDamage = 10 }, ValueProp.Move, enemy1, null);
         check(foolCreature.CurrentHp == 50, "Sagittarius shooter takes independent damage from enemy attacks");
         int handBeforeDeath = PileType.Hand.GetPile(player).Cards.Count;
@@ -396,24 +401,30 @@ internal static class ZodiacChecks
 
         var peaCreature = SpawnPet<PeaShooter>();
         var pea = (PeaShooter)peaCreature.Monster!;
+        await pea.ApplyDisplayPower(context);
         int enemy1Hp = enemy1.CurrentHp;
         await pea.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
-        check(enemy1.CurrentHp == enemy1Hp - 8 && enemy2.CurrentHp == 80,
-            "PeaShooter deals 8 damage to the lowest-HP enemy at turn end");
+        check(enemy1.CurrentHp == enemy1Hp - 8 && enemy2.CurrentHp == 80
+            && peaCreature.GetPower<PeaShooterPower>()?.Amount == 8,
+            "PeaShooter deals 8 damage to the lowest-HP enemy at turn end and shows buff");
 
         var snowCreature = SpawnPet<SnowPeaShooter>();
         var snow = (SnowPeaShooter)snowCreature.Monster!;
+        await snow.ApplyDisplayPower(context);
         enemy1Hp = enemy1.CurrentHp;
         await snow.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
-        check(enemy1.CurrentHp == enemy1Hp - 4 && (enemy1.GetPower<WeakPower>()?.Amount ?? 0) >= 1,
-            "SnowPeaShooter deals 4 damage and applies Weak to the lowest-HP enemy");
+        check(enemy1.CurrentHp == enemy1Hp - 4 && (enemy1.GetPower<WeakPower>()?.Amount ?? 0) >= 1
+            && snowCreature.GetPower<SnowPeaShooterPower>()?.Amount == 4,
+            "SnowPeaShooter deals 4 damage and applies Weak to the lowest-HP enemy and shows buff");
 
         var repCreature = SpawnPet<RepeaterShooter>();
         var rep = (RepeaterShooter)repCreature.Monster!;
+        await rep.ApplyDisplayPower(context);
         enemy1Hp = enemy1.CurrentHp;
         await rep.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
-        check(enemy1.CurrentHp == enemy1Hp - 12,
-            "RepeaterShooter deals 6 damage twice to the lowest-HP enemy");
+        check(enemy1.CurrentHp == enemy1Hp - 12
+            && repCreature.GetPower<RepeaterShooterPower>()?.Amount == 6,
+            "RepeaterShooter deals 6 damage twice to the lowest-HP enemy and shows buff");
     }
 
     private static async Task CheckCancer(Action<bool, string> check)
