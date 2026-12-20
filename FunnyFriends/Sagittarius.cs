@@ -20,18 +20,21 @@ public sealed class Sagittarius : ZodiacRelic
 
     public override Task BeforeCombatStart() => SummonRandomShooter();
 
-    internal Task<Creature> SummonRandomShooter()
+    internal async Task<Creature> SummonRandomShooter()
     {
         var rng = new Rng(Owner, Id, (ulong)Owner.RunState.TotalFloor ^ 0x534147495454UL);
         int pick = rng.NextInt(4);
         Flash();
-        return pick switch
+        Creature pet = pick switch
         {
-            0 => PlayerCmd.AddPet<FoolShooter>(Owner),
-            1 => PlayerCmd.AddPet<PeaShooter>(Owner),
-            2 => PlayerCmd.AddPet<SnowPeaShooter>(Owner),
-            _ => PlayerCmd.AddPet<RepeaterShooter>(Owner),
+            0 => await PlayerCmd.AddPet<FoolShooter>(Owner),
+            1 => await PlayerCmd.AddPet<PeaShooter>(Owner),
+            2 => await PlayerCmd.AddPet<SnowPeaShooter>(Owner),
+            _ => await PlayerCmd.AddPet<RepeaterShooter>(Owner),
         };
+        if (pet.Monster is SagittariusShooter shooter)
+            await shooter.ApplyDisplayPower(new ThrowingPlayerChoiceContext());
+        return pet;
     }
 }
 
@@ -50,6 +53,9 @@ public abstract class SagittariusShooter : CustomMonsterModel, ILocalizationProv
     }
 
     public override Task AfterAddedToRoom() => ApplyDisplayPower(new ThrowingPlayerChoiceContext());
+
+    public override Task AfterCreatureAddedToCombat(Creature creature)
+        => creature == Creature ? ApplyDisplayPower(new ThrowingPlayerChoiceContext()) : Task.CompletedTask;
 
     public abstract Task ApplyDisplayPower(PlayerChoiceContext context);
 
