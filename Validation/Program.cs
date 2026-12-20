@@ -554,7 +554,7 @@ try
         && alsterRelic.ModifyDamageMultiplicative(alsterEnemy, 10, ValueProp.Move, catPlayer.Creature, null, null) == 1m,
         "Alster increases enemy attack damage taken by 25%");
 
-    // Test Kitty: extra turn if hand has no Uncommon/Rare, +2 Energy & +2 Draw on extra turn, once per combat.
+    // Test Kitty: extra turn if hand has no Uncommon/Rare, retains current Block on extra turn (no bonus energy/draw), once per combat.
     var kittyRun = NewRun(1);
     var kittyPlayer = kittyRun.Players[0];
     kittyPlayer.ResetCombatState();
@@ -570,16 +570,20 @@ try
     await CardPileCmd.Add(uncommonInHand, PileType.Discard);
     await CardPileCmd.Add(kittyCombat.CreateCard<StrikeIronclad>(kittyPlayer), PileType.Hand);
     Assert(kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty triggers extra turn when hand has no Uncommon or Rare cards");
+    Assert(kittyRelic.ShouldClearBlock(kittyPlayer.Creature), "Kitty does not retain Block on normal turns");
     await kittyRelic.AfterTakingExtraTurn(kittyPlayer);
     Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty triggers only once per combat");
+    Assert(!kittyRelic.ShouldClearBlock(kittyPlayer.Creature), "Kitty retains current Block when entering the extra turn");
+    await kittyRelic.AfterSideTurnStart(CombatSide.Player, [kittyPlayer.Creature], kittyCombat);
+    Assert(kittyRelic.ShouldClearBlock(kittyPlayer.Creature), "Kitty only retains Block for the extra turn, not subsequent turns");
     for (int d = 0; d < 3; d++)
         await CardPileCmd.Add(kittyCombat.CreateCard<DefendIronclad>(kittyPlayer), PileType.Draw);
     int kittyEnergyBefore = kittyPlayer.PlayerCombatState!.Energy;
     int kittyHandBefore = PileType.Hand.GetPile(kittyPlayer).Cards.Count;
     await kittyRelic.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), kittyPlayer);
-    Assert(kittyPlayer.PlayerCombatState!.Energy == kittyEnergyBefore + 2
-        && PileType.Hand.GetPile(kittyPlayer).Cards.Count == kittyHandBefore + 2,
-        "Kitty grants +2 Energy and draws 2 extra cards at the start of the extra turn");
+    Assert(kittyPlayer.PlayerCombatState!.Energy == kittyEnergyBefore
+        && PileType.Hand.GetPile(kittyPlayer).Cards.Count == kittyHandBefore,
+        "Kitty no longer grants bonus Energy or extra Draw on the extra turn");
     harness.Unpatch(drawMoveNext, HarmonyPatchType.Transpiler, harness.Id);
 }
 finally { harness.Unpatch(runningGetter, HarmonyPatchType.Prefix, harness.Id); }

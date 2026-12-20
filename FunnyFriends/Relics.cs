@@ -173,12 +173,12 @@ public sealed class Kitty : FriendRelic
 {
     private bool _usedThisCombat;
     private bool _wasOwnerPartOfLastPlayerTurn = true;
-    private bool _grantExtraTurnBonus;
+    private bool _retainBlockForExtraTurn;
 
     public override RelicRarity Rarity => RelicRarity.Shop;
     public override List<(string, string)> Localization => new RelicLoc("猫猫",
-        "回合结束时，如果你的[gold]手牌[/gold]中没有[blue]罕见[/blue]或[gold]稀有[/gold]牌，获得一个额外回合。这个额外回合开始时，获得[blue]2[/blue]点[gold]能量[/gold]并额外抽[blue]2[/blue]张牌。每场战斗只能触发一次。", "不许凶。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Energy)];
+        "回合结束时，如果你的[gold]手牌[/gold]中没有[blue]罕见[/blue]或[gold]稀有[/gold]牌，获得一个额外回合，并在该回合保留当前[gold]格挡[/gold]。每场战斗只能触发一次。", "不许凶。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
 
     public override Task AfterObtained()
     {
@@ -190,7 +190,7 @@ public sealed class Kitty : FriendRelic
     {
         _usedThisCombat = false;
         _wasOwnerPartOfLastPlayerTurn = true;
-        _grantExtraTurnBonus = false;
+        _retainBlockForExtraTurn = false;
         Status = RelicStatus.Normal;
         return Task.CompletedTask;
     }
@@ -200,7 +200,11 @@ public sealed class Kitty : FriendRelic
         if (side != Owner.Creature.Side)
             return Task.CompletedTask;
 
-        _wasOwnerPartOfLastPlayerTurn = participants.Contains(Owner.Creature);
+        bool isParticipant = participants.Contains(Owner.Creature);
+        if (isParticipant)
+            _retainBlockForExtraTurn = false;
+
+        _wasOwnerPartOfLastPlayerTurn = isParticipant;
         Status = !_usedThisCombat && _wasOwnerPartOfLastPlayerTurn ? RelicStatus.Active : RelicStatus.Normal;
         return Task.CompletedTask;
     }
@@ -221,25 +225,28 @@ public sealed class Kitty : FriendRelic
         Flash();
         Status = RelicStatus.Normal;
         _usedThisCombat = true;
-        _grantExtraTurnBonus = true;
+        _retainBlockForExtraTurn = true;
         return Task.CompletedTask;
     }
 
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
+    public override bool ShouldClearBlock(Creature creature)
     {
-        if (player != Owner || !_grantExtraTurnBonus)
-            return;
+        if (creature == Owner.Creature && _retainBlockForExtraTurn)
+            return false;
+        return true;
+    }
 
-        _grantExtraTurnBonus = false;
-        Flash();
-        await PlayerCmd.GainEnergy(2, Owner);
-        await CardPileCmd.Draw(context, 2, Owner);
+    public override Task AfterPreventingBlockClear(AbstractModel preventer, Creature creature)
+    {
+        if (preventer == this && creature == Owner.Creature)
+            Flash();
+        return Task.CompletedTask;
     }
 
     public override Task AfterCombatEnd(CombatRoom _)
     {
         _usedThisCombat = false;
-        _grantExtraTurnBonus = false;
+        _retainBlockForExtraTurn = false;
         Status = RelicStatus.Normal;
         return Task.CompletedTask;
     }
