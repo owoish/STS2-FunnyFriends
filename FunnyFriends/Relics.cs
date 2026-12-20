@@ -112,25 +112,6 @@ public sealed class Sanhua : FriendRelic
     }
 }
 
-public sealed class PondFish : FriendRelic
-{
-    protected override string Art => "pondfish";
-    public override RelicRarity Rarity => RelicRarity.Ancient;
-    public override bool HasUponPickupEffect => true;
-    public override List<(string, string)> Localization => new RelicLoc("池鱼", "拾起时，获得[blue]300[/blue][gold]金币[/gold]。进入[gold]商店[/gold]时，每个在售[gold]遗物[/gold]有[blue]75%[/blue]概率以[blue]1.5[/blue]倍价格被自动买下（可赊账）。每次赊账会将[blue]1[/blue]张[gold]债务[/gold]加入你的[gold]牌组[/gold]。", "先买再说。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromCard<Debt>()];
-    public override Task AfterObtained() => PlayerCmd.GainGold(300, Owner);
-    public override Task AfterRoomEntered(AbstractRoom room)
-    {
-        if (room is MerchantRoom merchant && Owner.RunState.GameMode != GameMode.Blitz)
-            ShopDebt.StartRoom(merchant, Owner.RunState.Players
-                .Select(RunManager.Instance.MerchantSynchronizer.GetInventoryFor).ToArray());
-        // Like LordsParasol, never hold room loading/fade-in open while a pickup waits for input.
-        return Task.CompletedTask;
-    }
-    public Rng ShopRng() => NextRng();
-}
-
 [Pool(typeof(EventRelicPool))]
 public sealed class Anthony : FriendRelic
 {
@@ -233,13 +214,4 @@ public sealed class Lianxi : FriendRelic
             if (chosen != null) CardAddPreview.Show(await CardPileCmd.Add(chosen, PileType.Deck), 2f);
         }
     }
-}
-
-public sealed class LangLang : FriendRelic
-{
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<HardToKillPower>()];
-    public override RelicRarity Rarity => RelicRarity.Ancient;
-    public override List<(string, string)> Localization => new RelicLoc("螂螂？！", "每场战斗开始时，获得[blue]14[/blue]层[gold]难以杀灭[/gold]。", "螂螂？！");
-    public override Task BeforeCombatStart()
-        => PowerCmd.Apply<HardToKillPower>(new ThrowingPlayerChoiceContext(), Owner.Creature, 14, Owner.Creature, null);
 }

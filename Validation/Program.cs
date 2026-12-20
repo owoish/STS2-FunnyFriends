@@ -59,7 +59,7 @@ AccessTools.Method(savedSpireFieldPatch, "AddFieldsSorted").Invoke(null, null);
 ModelDb.InitIds();
 Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 7, "7 mod cards registered in vanilla token pool");
 Assert(ModelDb.CardPool<StatusCardPool>().AllCards.OfType<CrossBomb>().Count() == 1, "CrossBomb registered in vanilla status pool");
-Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 24, "24 relics in shared pool");
+Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 23, "23 relics in shared pool");
 Assert(ModelDb.RelicPool<RegentRelicPool>().AllRelics.OfType<Bangzhui>().Count() == 1, "Bangzhui only in Regent pool");
 Assert(ModelDb.RelicPool<IroncladRelicPool>().AllRelics.OfType<PerfectCard>().Count() == 1, "PerfectCard only in Ironclad pool");
 
@@ -210,47 +210,6 @@ foreach (var power in types.Select(t => ModelDb.GetById<AbstractModel>(ModelDb.G
     if (power.CustomPackedIconPath is { } icon && icon.StartsWith("res://FunnyFriends/"))
         Assert(icon.EndsWith(".png"), $"{power.GetType().Name} uses .png power icon path");
 
-var settlementType = typeof(Ed).Assembly.GetType("FunnyFriends.AsyncSettlement")!;
-var runSettlement = AccessTools.Method(settlementType, "Run");
-Task RunSettlement(object instance, Func<Task> operation) => (Task)runSettlement.Invoke(instance, [operation])!;
-var settlement = Activator.CreateInstance(settlementType, true)!;
-var release = new TaskCompletionSource();
-int settlementCalls = 0;
-Task? reenteredTask = null;
-var firstSettlement = RunSettlement(settlement, () =>
-{
-    settlementCalls++;
-    reenteredTask = RunSettlement(settlement, () => throw new Exception("Re-entry must not execute twice"));
-    return release.Task;
-});
-var secondSettlement = RunSettlement(settlement, () => throw new Exception("Duplicate must not execute twice"));
-Assert(ReferenceEquals(firstSettlement, secondSettlement) && ReferenceEquals(firstSettlement, reenteredTask), "concurrent and synchronous re-entrant settlement callers share the same Task");
-Assert(!firstSettlement.IsCompleted && !secondSettlement.IsCompleted, "duplicate settlement callers remain waiting while the original operation is suspended");
-release.SetResult();
-await Task.WhenAll(firstSettlement, secondSettlement);
-Assert(settlementCalls == 1, "shared settlement executes mutations exactly once");
-Assert(ReferenceEquals(firstSettlement, RunSettlement(settlement, () => throw new Exception("Completed operation must not run again"))), "completed settlement keeps its original Task");
-
-var failedSettlement = Activator.CreateInstance(settlementType, true)!;
-var failRelease = new TaskCompletionSource();
-var expectedFailure = new InvalidOperationException("Expected settlement failure");
-int failureCalls = 0;
-var failedFirst = RunSettlement(failedSettlement, async () => { failureCalls++; await failRelease.Task; throw expectedFailure; });
-var failedSecond = RunSettlement(failedSettlement, () => throw new Exception("Failed mutation must not be retried"));
-failRelease.SetResult();
-foreach (var task in new[] { failedFirst, failedSecond })
-{
-    try { await task; throw new Exception("Failure was swallowed"); }
-    catch (InvalidOperationException error) when (ReferenceEquals(error, expectedFailure)) { }
-}
-Assert(ReferenceEquals(failedFirst, failedSecond) && failedFirst.IsFaulted, "settlement failure reaches every waiting caller");
-Assert(failureCalls == 1 && ReferenceEquals(failedFirst, RunSettlement(failedSettlement, () => Task.CompletedTask)), "faulted settlement is retained without retrying partial mutations");
-Assert((bool)AccessTools.Property(settlementType, "IsCompleted").GetValue(failedSettlement)!, "faulted settlement is terminal rather than permanently pending");
-
-var canceledSettlement = Activator.CreateInstance(settlementType, true)!;
-var canceledTask = RunSettlement(canceledSettlement, () => Task.FromCanceled(new CancellationToken(true)));
-try { await canceledTask; throw new Exception("Cancellation was swallowed"); } catch (OperationCanceledException) { }
-Assert(canceledTask.IsCanceled && ReferenceEquals(canceledTask, RunSettlement(canceledSettlement, () => Task.CompletedTask)), "canceled settlement remains canceled for later callers");
 
 var queueRelic = AccessTools.Method(typeof(Fx), "QueueRelicReward");
 ModelId? expectedDeferredId = null;
@@ -279,41 +238,6 @@ TestRngInjector.AddRelicOverride<Lianxi>();
 queueRelic.Invoke(lianxiRoom.CombatState.CreateCard<Fx>(lianxiRun.Players[0]), [new MegaCrit.Sts2.Core.Random.Rng(123)]);
 Assert(lianxiRun.Players[0].GetRelic<Lianxi>() == null && ((MegaCrit.Sts2.Core.Rewards.RelicReward)lianxiRoom.ExtraRewards[lianxiRun.Players[0]].Single()).Relic is Lianxi, "fx defers Lianxi itself, so its pickup choices cannot start during combat");
 
-// Hold the purchase operation exactly as an Orrery/reward UI would. Room entry must still
-// return so that the transition can fade in and the player can actually reach that UI.
-var lifecycleRun = NewRun(1);
-var lifecyclePlayer = lifecycleRun.Players[0];
-var lifecycleRelic = (PondFish)ModelDb.Relic<PondFish>().ToMutable();
-lifecyclePlayer.AddRelicInternal(lifecycleRelic);
-var lifecycleRoom = new MerchantRoom();
-var lifecycleInventory = new MerchantInventory(lifecyclePlayer);
-MerchantInventory[] lifecycleInventories = [lifecycleInventory];
-((List<AbstractRoom>)AccessTools.Field(typeof(RunState), "_currentRooms").GetValue(lifecycleRun)!).Add(lifecycleRoom);
-var shopType = typeof(Ed).Assembly.GetType("FunnyFriends.ShopDebt")!;
-AccessTools.Method(shopType, "Prepare").Invoke(null, [lifecycleRelic, lifecycleInventory]);
-var purchasePlan = WeakTableValue(shopType, "Plans", lifecycleInventory);
-var purchaseSettlement = AccessTools.Field(purchasePlan.GetType(), "Settlement").GetValue(purchasePlan)!;
-var selectionGate = new TaskCompletionSource();
-var waitingPurchase = RunSettlement(purchaseSettlement, () => selectionGate.Task);
-harness.Patch(AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.MerchantSynchronizer)), prefix: new HarmonyMethod(typeof(EngineStubs), nameof(EngineStubs.UseMerchant)));
-var service = (MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService));
-var mapSync = (MegaCrit.Sts2.Core.Multiplayer.Game.MapSelectionSynchronizer)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MegaCrit.Sts2.Core.Multiplayer.Game.MapSelectionSynchronizer));
-using var lifecycleMerchant = new MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer(service, lifecycleRun, new MegaCrit.Sts2.Core.Multiplayer.Game.RunLocationTargetedMessageBuffer(service), mapSync, null);
-lifecycleMerchant.OnMerchantEntered(lifecycleInventories.ToList());
-EngineStubs.Merchant = lifecycleMerchant;
-var entryHook = MegaCrit.Sts2.Core.Hooks.Hook.AfterRoomEntered(lifecycleRun, lifecycleRoom);
-Assert(entryHook.IsCompletedSuccessfully, "merchant AfterRoomEntered completes while a purchase is awaiting reward selection (Orrery black-screen regression)");
-var roomSettlement = WeakTableValue(shopType, "RoomSettlements", lifecycleRoom);
-var waitingRoom = RunSettlement(roomSettlement, () => throw new Exception("Room settlement must not restart"));
-Assert(!waitingPurchase.IsCompleted && !waitingRoom.IsCompleted, "detached room task still tracks the pending purchase instead of abandoning it");
-AccessTools.Method(shopType, "StartRoom").Invoke(null, [lifecycleRoom, lifecycleInventories]);
-Assert(ReferenceEquals(waitingRoom, RunSettlement(roomSettlement, () => Task.CompletedTask)), "repeated room hooks share one ordered room settlement");
-Assert((bool)AccessTools.Method(shopType, "IsPending").Invoke(null, [lifecyclePlayer])!, "manual purchases remain blocked during deferred reward selection");
-Assert(!await lifecycleMerchant.PurchaseLocalEntry(new MerchantCardRemovalEntry(lifecyclePlayer)), "manual purchase is rejected before the new synchronizer broadcasts it");
-selectionGate.SetResult();
-await waitingRoom;
-Assert(!(bool)AccessTools.Method(shopType, "IsPending").Invoke(null, [lifecyclePlayer])!, "merchant purchase lock releases when the detached room settlement completes");
-harness.Unpatch(AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.MerchantSynchronizer)), HarmonyPatchType.Prefix, harness.Id);
 
 var combatRun = NewRun(4);
 var combat = new CombatState(runState: combatRun);
@@ -359,56 +283,6 @@ finally
 }
 foreach (var player in combatRun.Players) Assert(player.PlayerCombatState!.Energy >= 0, "energy remains nonnegative");
 var borrower = combatRun.Players[0];
-borrower.Gold = -45;
-await PlayerCmd.LoseGold(10, borrower);
-Assert(borrower.Gold == -55, "ordinary gold loss preserves negative gold");
-await PlayerCmd.GainGold(100, borrower);
-Assert(borrower.Gold == 45, "gold gain pays off debt");
-
-var debtCard = combat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.Debt>(borrower);
-var debtTurnEnd = AccessTools.Method(typeof(MegaCrit.Sts2.Core.Models.Cards.Debt), "OnTurnEndInHand");
-borrower.Gold = -45;
-var observedBalances = new List<int>();
-Action observeGold = () => observedBalances.Add(borrower.Gold);
-borrower.GoldChanged += observeGold;
-await (Task)debtTurnEnd.Invoke(debtCard, [new ThrowingPlayerChoiceContext()])!;
-borrower.GoldChanged -= observeGold;
-Assert(borrower.Gold == -55, "native Debt turn-end effect charges ten gold while already in debt instead of resetting to zero");
-Assert(observedBalances.SequenceEqual([-55]), "gold-change observers never see a transient zero while negative debt is charged");
-await PlayerCmd.LoseGold(0, borrower);
-Assert(borrower.Gold == -55, "zero gold loss cannot clear debt");
-await PlayerCmd.LoseGold(-55, borrower);
-Assert(borrower.Gold == -55, "negative gold-loss arguments from lose-all or affordable-cost calculations cannot clear debt");
-await PlayerCmd.GainGold(20, borrower);
-Assert(borrower.Gold == -35, "income partially repays debt without resetting the remaining balance");
-await (Task)debtTurnEnd.Invoke(debtCard, [new ThrowingPlayerChoiceContext()])!;
-Assert(borrower.Gold == -45, "Debt continues charging after partial repayment");
-await PlayerCmd.SetGold(-60, borrower);
-Assert(borrower.Gold == -60, "SetGold can reduce an already negative balance correctly");
-await PlayerCmd.SetGold(-20, borrower);
-Assert(borrower.Gold == -20, "SetGold can partially repay a negative balance correctly");
-borrower.Gold = 5;
-await (Task)debtTurnEnd.Invoke(debtCard, [new ThrowingPlayerChoiceContext()])!;
-Assert(borrower.Gold == 0, "Debt preserves vanilla affordable-loss behavior with five positive gold");
-await (Task)debtTurnEnd.Invoke(debtCard, [new ThrowingPlayerChoiceContext()])!;
-Assert(borrower.Gold == 0, "Debt at zero retains vanilla behavior without creating debt");
-borrower.Gold = 30;
-await (Task)debtTurnEnd.Invoke(debtCard, [new ThrowingPlayerChoiceContext()])!;
-Assert(borrower.Gold == 20, "Debt preserves vanilla ten-gold charge at a positive balance");
-borrower.Gold = -45;
-var loseAllRelic = (SilkenTress)ModelDb.Relic<SilkenTress>().ToMutable();
-borrower.AddRelicInternal(loseAllRelic);
-await loseAllRelic.AfterObtained();
-Assert(borrower.Gold == -45, "native SilkenTress lose-all-gold pickup cannot forgive an existing debt");
-await PlayerCmd.GainGold(100, borrower);
-Assert(borrower.Gold == 55, "income can repay debt and leave the correct positive remainder");
-borrower.Gold = 25;
-observedBalances.Clear();
-borrower.GoldChanged += observeGold;
-var debtGoldLoss = typeof(Ed).Assembly.GetType("FunnyFriends.DebtGoldLoss")!;
-await (Task)AccessTools.Method(debtGoldLoss, "Apply").Invoke(null, [40m, borrower, MegaCrit.Sts2.Core.Entities.Gold.GoldLossType.Spent])!;
-borrower.GoldChanged -= observeGold;
-Assert(borrower.Gold == -15 && observedBalances.SequenceEqual([-15]), "PondFish overdraft crosses directly to its final negative balance without publishing zero");
 
 var noBlock = (FxNoBlockPower)ModelDb.Power<FxNoBlockPower>().ToMutable();
 AccessTools.Property(typeof(PowerModel), "Owner").SetValue(noBlock, borrower.Creature);
@@ -421,13 +295,6 @@ Assert(sanhua.ModifyBlockMultiplicative(borrower.Creature, 10, ValueProp.Unpower
 Assert(sanhua.ModifyBlockMultiplicative(borrower.Creature, 37, ValueProp.Unpowered, null, null) == 1, "Sanhua preserves its own 37 block and other non-card sources");
 Assert(sanhua.ModifyBlockMultiplicative(combatRun.Players[1].Creature, 10, ValueProp.Move, pressure, null) == 1, "Sanhua does not block teammates gaining block");
 
-var langLang = (LangLang)ModelDb.Relic<LangLang>().ToMutable();
-borrower.AddRelicInternal(langLang);
-await langLang.BeforeCombatStart();
-var hardToKill = borrower.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.HardToKillPower>();
-Assert(hardToKill?.Amount == 14, "LangLang combat-start hook applies fourteen native HardToKill stacks to its owner");
-Assert(combatRun.Players.Skip(1).All(p => p.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.HardToKillPower>() == null), "LangLang does not apply its power to teammates");
-Assert(hardToKill!.ModifyHpLostBeforeOstyLate(borrower.Creature, 20, ValueProp.Move, null, null, MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming.None) == 14, "LangLang uses the native HP loss cap of fourteen");
 
 var starRunA = NewRun(1);
 var starRunB = NewRun(1);
@@ -736,83 +603,88 @@ Assert(pickupA.Players[0].Deck.Cards.Count == 10, "Anthony adds exactly ten card
 Assert(pickupA.Players[0].Deck.Cards.Select(c => c.Id).SequenceEqual(pickupB.Players[0].Deck.Cards.Select(c => c.Id)), "Anthony pickup replay from post-obtain serialization produces identical cards");
 Assert(anthony.RollIndex == replayed.RollIndex, "Anthony pickup does not advance a serialized RNG counter twice");
 
-string? expectedShop = null;
-foreach (var shopOrder in new int[][] { [0, 1], [1, 0] })
-{
-    int nativePurchaseCallbacks = 0;
-    int inventoryUpdates = 0;
-    var run = NewRun(2);
-    var merchant = new MerchantRoom();
-    var inventories = new List<MerchantInventory>();
-    ((List<AbstractRoom>)AccessTools.Field(typeof(RunState), "_currentRooms").GetValue(run)!).Add(merchant);
-    foreach (var player in run.Players)
-    {
-        player.Gold = 0;
-        player.AddRelicInternal(ModelDb.Relic<PondFish>().ToMutable());
-        var inventory = new MerchantInventory(player);
-        inventories.Add(inventory);
-        foreach (var canonical in new RelicModel[] { ModelDb.Relic<Anchor>(), ModelDb.Relic<BagOfPreparation>(), ModelDb.Relic<Ed>(), ModelDb.Relic<Alster>() })
-        {
-            // Fixture bypasses only SetModel's SaveManager/UI discovery call; production purchase logic is intact.
-            var entry = (MerchantRelicEntry)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MerchantRelicEntry));
-            AccessTools.Field(typeof(MerchantEntry), "_player").SetValue(entry, player);
-            AccessTools.Field(typeof(MerchantEntry), "_cost").SetValue(entry, 101);
-            AccessTools.Property(typeof(MerchantRelicEntry), "Model").SetValue(entry, canonical.ToMutable());
-            ((List<MerchantRelicEntry>)inventory.RelicEntries).Add(entry);
-        }
-    }
-    var shopDebt = typeof(Ed).Assembly.GetType("FunnyFriends.ShopDebt")!;
-    foreach (var inventory in inventories)
-    {
-        // Reproduce the real UI lifecycle: reserve slots first, then FillSlot captures the now-null
-        // relic. RitsuLib's visibility patch rejects null when the native success animation runs.
-        AccessTools.Method(shopDebt, "Prepare").Invoke(null, [inventory.Player.GetRelic<PondFish>(), inventory]);
-        foreach (var entry in inventory.RelicEntries)
-        {
-            var cachedUiRelic = entry.Model;
-            entry.PurchaseCompleted += (_, _) =>
-            {
-                nativePurchaseCallbacks++;
-                ArgumentNullException.ThrowIfNull(cachedUiRelic, "relic");
-            };
-            entry.EntryUpdated += () => inventoryUpdates++;
-        }
-    }
-    foreach (int slot in shopOrder)
-        await (Task)AccessTools.Method(shopDebt, "AutoBuy").Invoke(null, [run.Players[slot].GetRelic<PondFish>(), inventories[slot]])!;
-    var balances = run.Players.Select(p => p.Gold).ToArray();
-    foreach (int slot in shopOrder)
-        await (Task)AccessTools.Method(shopDebt, "AutoBuy").Invoke(null, [run.Players[slot].GetRelic<PondFish>(), inventories[slot]])!;
-    Assert(run.Players.Select(p => p.Gold).SequenceEqual(balances), "auto-buy cannot charge twice for the same inventory");
-    Assert(nativePurchaseCallbacks == 0, "reserved auto-buys never invoke native purchase callbacks with null UI-cached relics (RitsuLib black-screen regression)");
-    int totalPurchases = inventories.Sum(i => i.RelicEntries.Count(e => !e.IsStocked));
-    Assert(inventoryUpdates == 4 * totalPurchases, "auto-buys still refresh all inventory entries without synthetic success animations");
-    for (int slot = 0; slot < run.Players.Count; slot++)
-    {
-        var player = run.Players[slot];
-        int purchased = inventories[slot].RelicEntries.Count(e => !e.IsStocked);
-        Assert(player.Gold == -152 * purchased, "auto-buy rounds 1.5x cost up and permits negative balance");
-        Assert(player.Deck.Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Debt) == purchased, "one Debt per purchase that ends below zero");
-        Assert(player.Relics.Count == purchased + 1, "each auto-bought relic obtained exactly once");
-        var saved = player.GetRelic<PondFish>()!.ToSerializable();
-        var restored = (PondFish)RelicModel.FromSerializable(saved);
-        Assert(restored.RollIndex == player.GetRelic<PondFish>()!.RollIndex, "shop RNG counter survives serialization");
-    }
-    string snapshot = string.Join(";", run.Players.Select(p => p.Gold + ":" + string.Join(",", p.Relics.Select(r => r.Id.Entry)) + ":" + string.Join(",", p.Deck.Cards.Select(c => c.Id.Entry))));
-    expectedShop ??= snapshot;
-    Assert(snapshot == expectedShop, "shop resolution independent of per-player processing order");
-}
-
 var neow = (Neow)ModelDb.Event<Neow>().ToMutable();
 var options = (IEnumerable<MegaCrit.Sts2.Core.Events.EventOption>)AccessTools.Property(typeof(Neow), "PositiveOptions").GetValue(neow)!;
 Assert(options.Count(o => o.Relic is FriendRelic) == 3, "Neow compendium includes all three custom options");
-var vakuu = (Vakuu)ModelDb.Event<Vakuu>().ToMutable();
-var vakuuOptions = (IEnumerable<MegaCrit.Sts2.Core.Events.EventOption>)AccessTools.Property(typeof(Vakuu), "Pool3").GetValue(vakuu)!;
-Assert(vakuuOptions.Count(o => o.Relic is PondFish) == 1, "Vakuu pool contains PondFish once");
-var orobas = (Orobas)ModelDb.Event<Orobas>().ToMutable();
-var orobasOptions = (IEnumerable<MegaCrit.Sts2.Core.Events.EventOption>)AccessTools.Property(typeof(Orobas), "OptionPool2").GetValue(orobas)!;
-Assert(orobasOptions.Count(o => o.Relic is LangLang) == 1, "Orobas second pool contains LangLang once");
-Assert(orobas.AllPossibleOptions.Count(o => o.Relic is LangLang) == 1, "Orobas compendium contains LangLang once");
+var pael = (Pael)ModelDb.Event<Pael>().ToMutable();
+var paelPool3Prop = AccessTools.Property(typeof(Pael), "OptionPool3");
+var paelCompendium = (List<MegaCrit.Sts2.Core.Events.EventOption>)paelPool3Prop.GetValue(pael)!;
+Assert(paelCompendium.Count(o => o.Relic is PondFish) == 1, "Pael compendium includes PondFish once");
+var charField = AccessTools.Field(typeof(Player), "<Character>k__BackingField")!;
+Player MakeCharPlayer<TChar>(ulong id) where TChar : CharacterModel
+{
+    var p = Player.CreateForNewRun<Deprived>(UnlockState.all, id);
+    charField.SetValue(p, ModelDb.Character<TChar>());
+    return p;
+}
+var ironcladRun = RunState.CreateForTest(players: [MakeCharPlayer<Ironclad>(1)], seed: "PONDFISH1");
+var paelForIronclad = (Pael)ModelDb.Event<Pael>().ToMutable();
+AccessTools.Property(typeof(EventModel), "Owner").SetValue(paelForIronclad, ironcladRun.Players[0]);
+Assert(((List<MegaCrit.Sts2.Core.Events.EventOption>)paelPool3Prop.GetValue(paelForIronclad)!).Any(o => o.Relic is PondFish),
+    "Pael offers PondFish to non-Necrobinder characters");
+var necroRun = RunState.CreateForTest(players: [MakeCharPlayer<Necrobinder>(1)], seed: "PONDFISH2");
+var paelForNecro = (Pael)ModelDb.Event<Pael>().ToMutable();
+AccessTools.Property(typeof(EventModel), "Owner").SetValue(paelForNecro, necroRun.Players[0]);
+Assert(!((List<MegaCrit.Sts2.Core.Events.EventOption>)paelPool3Prop.GetValue(paelForNecro)!).Any(o => o.Relic is PondFish),
+    "Pael excludes PondFish for Necrobinder");
+
+// PondFish transforms character, starter relic, character cards by index, and builds 2 removals + 8 filtered card rewards.
+var pfPlayer = ironcladRun.Players[0];
+pfPlayer.AddRelicInternal(ModelDb.Relic<MegaCrit.Sts2.Core.Models.Relics.BurningBlood>().ToMutable());
+foreach (var starterCard in ModelDb.Character<Ironclad>().StartingDeck)
+    await CardPileCmd.Add(ironcladRun.CreateCard(starterCard, pfPlayer), PileType.Deck);
+pfPlayer.PopulateRelicGrabBagIfNecessary(new MegaCrit.Sts2.Core.Random.Rng(42));
+var colorlessKeep = ironcladRun.CreateCard<AngryUser>(pfPlayer);
+await CardPileCmd.Add(colorlessKeep, PileType.Deck);
+var oldPoolCards = ModelDb.Character<Ironclad>().CardPool.AllCards.ToArray();
+var necroPoolCards = ModelDb.Character<Necrobinder>().CardPool.AllCards.ToArray();
+var expectedTransformedIds = pfPlayer.Deck.Cards
+    .Select(c =>
+    {
+        int idx = Array.FindIndex(oldPoolCards, p => p.Id == c.Id);
+        if (idx < 0) return c.Id;
+        return idx < necroPoolCards.Length ? necroPoolCards[idx].Id : ModelDb.Card<Unleash>().Id;
+    })
+    .OrderBy(id => id.ToString(), StringComparer.Ordinal)
+    .ToArray();
+var pfRelic = (PondFish)ModelDb.Relic<PondFish>().ToMutable();
+pfPlayer.AddRelicInternal(pfRelic);
+await pfRelic.AfterObtained();
+Assert(pfPlayer.Character is Necrobinder, "PondFish transforms player character into Necrobinder");
+Assert(pfPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.BoundPhylactery>() != null
+    && pfPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.BurningBlood>() == null,
+    "PondFish replaces BurningBlood with BoundPhylactery");
+Assert(pfPlayer.Deck.Cards.Select(c => c.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal).SequenceEqual(expectedTransformedIds),
+    "PondFish transforms character cards by Necrobinder pool index and preserves non-character cards");
+Assert(Player.FromSerializable(pfPlayer.ToSerializable()).Character is Necrobinder,
+    "PondFish character change survives player serialization");
+var pfRewards = pfRelic.BuildCompensationRewards(pfPlayer, ModelDb.Character<Necrobinder>());
+Assert(pfRewards.Count == 10 && pfRewards.OfType<MegaCrit.Sts2.Core.Rewards.CardRemovalReward>().Count() == 2
+    && pfRewards.OfType<MegaCrit.Sts2.Core.Rewards.CardReward>().Count() == 8,
+    "PondFish builds 2 CardRemovalRewards and 8 CardRewards");
+var expectedBuckets = new (CardRarity Rarity, CardType Type)[]
+{
+    (CardRarity.Common, CardType.Attack), (CardRarity.Common, CardType.Skill),
+    (CardRarity.Uncommon, CardType.Attack), (CardRarity.Uncommon, CardType.Skill), (CardRarity.Uncommon, CardType.Power),
+    (CardRarity.Rare, CardType.Attack), (CardRarity.Rare, CardType.Skill), (CardRarity.Rare, CardType.Power)
+};
+var cardRewards = pfRewards.OfType<MegaCrit.Sts2.Core.Rewards.CardReward>().ToArray();
+for (int bi = 0; bi < expectedBuckets.Length; bi++)
+{
+    var offered = MegaCrit.Sts2.Core.Factories.CardFactory.CreateForReward(pfPlayer, 3, cardRewards[bi].Options).Select(r => r.Card).ToArray();
+    Assert(offered.Length == 3 && offered.All(c => c.Rarity == expectedBuckets[bi].Rarity && c.Type == expectedBuckets[bi].Type),
+        $"PondFish reward {bi} offers 3 {expectedBuckets[bi].Rarity} {expectedBuckets[bi].Type} cards");
+}
+// Touch of Orobas upgraded starter relic -> PhylacteryUnbound
+var upgradedStarterRun = RunState.CreateForTest(players: [MakeCharPlayer<Ironclad>(1)], seed: "PONDFISH3");
+var upgradedPlayer = upgradedStarterRun.Players[0];
+upgradedPlayer.AddRelicInternal(ModelDb.Relic<MegaCrit.Sts2.Core.Models.Relics.BlackBlood>().ToMutable());
+var pfRelic2 = (PondFish)ModelDb.Relic<PondFish>().ToMutable();
+upgradedPlayer.AddRelicInternal(pfRelic2);
+await pfRelic2.AfterObtained();
+Assert(upgradedPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.PhylacteryUnbound>() != null
+    && upgradedPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.BlackBlood>() == null,
+    "PondFish replaces TouchOfOrobas-upgraded starter relic with PhylacteryUnbound");
 foreach (int playerCount in new[] { 1, 2, 4 })
 {
     var eventRun = NewRun(playerCount);
@@ -1010,3 +882,4 @@ static class EngineStubs
     public static bool HoverTips(ref IEnumerable<MegaCrit.Sts2.Core.HoverTips.IHoverTip> __result) { __result = []; return false; }
     public static bool Text(MegaCrit.Sts2.Core.Localization.LocString __instance, ref string __result) { __result = __instance.LocEntryKey; return false; }
 }
+

@@ -21,18 +21,16 @@ internal static class NeowOptionsPatch
     }
 }
 
-[HarmonyPatch(typeof(Vakuu), "get_Pool3")]
-internal static class VakuuOptionsPatch
+[HarmonyPatch(typeof(Pael), "get_OptionPool3")]
+internal static class PaelOptionsPatch
 {
-    private static IEnumerable<EventOption> Postfix(IEnumerable<EventOption> __result, Vakuu __instance)
-        => __result.Append(AncientOptions.Make(__instance, ModelDb.Relic<PondFish>()));
-}
-
-[HarmonyPatch(typeof(Orobas), "get_OptionPool2")]
-internal static class OrobasOptionsPatch
-{
-    private static IEnumerable<EventOption> Postfix(IEnumerable<EventOption> __result, Orobas __instance)
-        => __result.Append(AncientOptions.Make(__instance, ModelDb.Relic<LangLang>()));
+    private static List<EventOption> Postfix(List<EventOption> __result, Pael __instance)
+    {
+        var owner = __instance.Owner;
+        if (owner == null || owner.Character is not Necrobinder)
+            __result.Add(AncientOptions.Make(__instance, ModelDb.Relic<PondFish>()));
+        return __result;
+    }
 }
 
 [HarmonyPatch(typeof(Neow), "GenerateInitialOptions")]
