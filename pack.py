@@ -57,7 +57,7 @@ def build_card_portraits():
     portraits.mkdir(exist_ok=True)
     for path in ('images/placeholder', 'images/green-berry', 'images/ripe-green-berry',
                  'images/susies_idea', 'images/cross_bomb', 'images/coconut-card',
-                 'images/ed', 'images/angry-user', 'images/homework', 'images/anthony-curse',
+                 'images/ed', 'images/angry-user', 'images/homework', 'images/anthony-curse', 'images/stinky-cat',
                  'images/overworld-zealot', 'images/sieve-zealot', 'images/end-zealot', 'images/poison-ball', 'pink/card'):
         base = root / path
         name = base.name

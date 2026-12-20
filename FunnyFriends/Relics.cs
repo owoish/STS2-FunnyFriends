@@ -42,24 +42,17 @@ public sealed class Alster : FriendRelic
 {
     protected override string Art => "alster";
     public override RelicRarity Rarity => RelicRarity.Shop;
-    public override List<(string, string)> Localization => new RelicLoc("阿尔斯特", "在你的回合开始时，获得[blue]2[/blue]点[gold]力量[/gold]。你每累计获得[blue]10[/blue]点[gold]力量[/gold]，使所有敌人获得[blue]1[/blue]点[gold]力量[/gold]。", "一起变强。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<StrengthPower>()];
-    [SavedProperty] public int StrengthProgress { get; set; }
-    public override Task BeforeCombatStart() { StrengthProgress = 0; return Task.CompletedTask; }
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
-    {
-        if (player == Owner) await PowerCmd.Apply<StrengthPower>(context, Owner.Creature, 2, Owner.Creature, null);
-    }
-    public override async Task AfterPowerAmountChanged(PlayerChoiceContext context, PowerModel power, decimal amount, Creature? applier, CardModel? source)
-    {
-        if (power is not StrengthPower || power.Owner != Owner.Creature || amount <= 0) return;
-        StrengthProgress += (int)amount;
-        int gains = StrengthProgress / 10;
-        StrengthProgress %= 10;
-        if (gains == 0) return;
-        foreach (var enemy in Owner.Creature.CombatState!.HittableEnemies.ToArray())
-            await PowerCmd.Apply<StrengthPower>(context, enemy, gains, Owner.Creature, null);
-    }
+    public override List<(string, string)> Localization => new RelicLoc("阿尔斯特",
+        "每场战斗开始时，获得[blue]2[/blue]层[gold]仪式[/gold]。你受到来自敌人的伤害提高[blue]25%[/blue]。", "一起变强。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<RitualPower>()];
+
+    public override Task BeforeCombatStart()
+        => PowerCmd.Apply<RitualPower>(new ThrowingPlayerChoiceContext(), Owner.Creature, 2, Owner.Creature, null);
+
+    public override decimal ModifyDamageMultiplicative(Creature? target, decimal amount, ValueProp props,
+        Creature? dealer, CardModel? source, CardPlay? play)
+        => Owner != null && target == Owner.Creature && dealer is { Side: CombatSide.Enemy } && props.IsPoweredAttack()
+            ? 1.25m : 1m;
 }
 
 public sealed class SweetFish : FriendRelic
@@ -76,19 +69,18 @@ public sealed class SweetFish : FriendRelic
 public sealed class Bangzhui : FriendRelic
 {
     protected override string Art => "bangzhui";
-    public override RelicRarity Rarity => RelicRarity.Shop;
-    public override List<(string, string)> Localization => new RelicLoc("邦坠", "每场战斗开始时，将[blue]1[/blue]张具有[gold]虚无[/gold]和[gold]消耗[/gold]的[gold]星尘[/gold]加入你的[gold]抽牌堆[/gold]。", "星光坠落。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromCard<Stardust>(), HoverTipFactory.FromKeyword(CardKeyword.Ethereal), HoverTipFactory.FromKeyword(CardKeyword.Exhaust)];
-    public override async Task BeforeCombatStart()
+    public override RelicRarity Rarity => RelicRarity.Rare;
+    public override bool HasUponPickupEffect => true;
+    public override List<(string, string)> Localization => new RelicLoc("邦坠",
+        "拾起时，将[blue]1[/blue]张[gold]臭猫[/gold]和[blue]1[/blue]张[gold]下去！[/gold]加入你的[gold]牌组[/gold]。", "星光坠落。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+        [HoverTipFactory.FromCard<StinkyCat>(), HoverTipFactory.FromCard<Begone>()];
+
+    public override async Task AfterObtained()
     {
-        var card = GenerateStardustCard();
-        CardAddPreview.Show(await CardPileCmd.AddGeneratedCardToCombat(card, PileType.Draw, Owner));
-    }
-    internal CardModel GenerateStardustCard()
-    {
-        var card = Owner.Creature.CombatState!.CreateCard<Stardust>(Owner);
-        CardCmd.ApplyKeyword(card, CardKeyword.Ethereal, CardKeyword.Exhaust);
-        return card;
+        var cat = Owner.RunState.CreateCard<StinkyCat>(Owner);
+        var begone = Owner.RunState.CreateCard<Begone>(Owner);
+        CardAddPreview.Show(await CardPileCmd.Add([cat, begone], PileType.Deck), 2f);
     }
 }
 
@@ -179,14 +171,77 @@ public sealed class FxEasy : FriendRelic
 
 public sealed class Kitty : FriendRelic
 {
+    private bool _usedThisCombat;
+    private bool _wasOwnerPartOfLastPlayerTurn = true;
+    private bool _grantExtraTurnBonus;
+
     public override RelicRarity Rarity => RelicRarity.Shop;
-    public override List<(string, string)> Localization => new RelicLoc("猫猫", "每场战斗开始时，随机给予一名敌人[blue]1[/blue]层[gold]萌化[/gold]。", "不许凶。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<CutenessPower>()];
-    public override async Task BeforeCombatStart()
+    public override List<(string, string)> Localization => new RelicLoc("猫猫",
+        "回合结束时，如果你的[gold]手牌[/gold]中没有[blue]罕见[/blue]或[gold]稀有[/gold]牌，获得一个额外回合。这个额外回合开始时，获得[blue]2[/blue]点[gold]能量[/gold]并额外抽[blue]2[/blue]张牌。每场战斗只能触发一次。", "不许凶。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Energy)];
+
+    public override Task AfterObtained()
     {
-        var enemies = Owner.Creature.CombatState!.HittableEnemies.ToArray();
-        if (enemies.Length > 0)
-            await PowerCmd.Apply<CutenessPower>(new ThrowingPlayerChoiceContext(), enemies[NextRng().NextInt(enemies.Length)], 1, Owner.Creature, null);
+        _wasOwnerPartOfLastPlayerTurn = CombatManager.Instance.IsPartOfPlayerTurn(Owner);
+        return Task.CompletedTask;
+    }
+
+    public override Task BeforeCombatStart()
+    {
+        _usedThisCombat = false;
+        _wasOwnerPartOfLastPlayerTurn = true;
+        _grantExtraTurnBonus = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    {
+        if (side != Owner.Creature.Side)
+            return Task.CompletedTask;
+
+        _wasOwnerPartOfLastPlayerTurn = participants.Contains(Owner.Creature);
+        Status = !_usedThisCombat && _wasOwnerPartOfLastPlayerTurn ? RelicStatus.Active : RelicStatus.Normal;
+        return Task.CompletedTask;
+    }
+
+    public override bool ShouldTakeExtraTurnEarly(Player player)
+    {
+        if (_usedThisCombat || !_wasOwnerPartOfLastPlayerTurn || player != Owner)
+            return false;
+
+        return !PileType.Hand.GetPile(Owner).Cards.Any(c => c.Rarity is CardRarity.Uncommon or CardRarity.Rare);
+    }
+
+    public override Task AfterTakingExtraTurn(Player player)
+    {
+        if (player != Owner)
+            return Task.CompletedTask;
+
+        Flash();
+        Status = RelicStatus.Normal;
+        _usedThisCombat = true;
+        _grantExtraTurnBonus = true;
+        return Task.CompletedTask;
+    }
+
+    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
+    {
+        if (player != Owner || !_grantExtraTurnBonus)
+            return;
+
+        _grantExtraTurnBonus = false;
+        Flash();
+        await PlayerCmd.GainEnergy(2, Owner);
+        await CardPileCmd.Draw(context, 2, Owner);
+    }
+
+    public override Task AfterCombatEnd(CombatRoom _)
+    {
+        _usedThisCombat = false;
+        _grantExtraTurnBonus = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
     }
 }
 

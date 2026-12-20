@@ -57,7 +57,7 @@ harness.CreateClassProcessor(savedSpireFieldPatch).Patch();
 MegaCrit.Sts2.Core.Multiplayer.Serialization.ModelIdSerializationCache.Init();
 AccessTools.Method(savedSpireFieldPatch, "AddFieldsSorted").Invoke(null, null);
 ModelDb.InitIds();
-Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 7, "7 mod cards registered in vanilla token pool");
+Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 8, "8 mod cards registered in vanilla token pool");
 Assert(ModelDb.CardPool<StatusCardPool>().AllCards.OfType<CrossBomb>().Count() == 1, "CrossBomb registered in vanilla status pool");
 Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 23, "23 relics in shared pool");
 Assert(ModelDb.RelicPool<RegentRelicPool>().AllRelics.OfType<Bangzhui>().Count() == 1, "Bangzhui only in Regent pool");
@@ -296,30 +296,16 @@ Assert(sanhua.ModifyBlockMultiplicative(borrower.Creature, 37, ValueProp.Unpower
 Assert(sanhua.ModifyBlockMultiplicative(combatRun.Players[1].Creature, 10, ValueProp.Move, pressure, null) == 1, "Sanhua does not block teammates gaining block");
 
 
-var starRunA = NewRun(1);
-var starRunB = NewRun(1);
-var starStateA = new CombatState(runState: starRunA);
-var starStateB = new CombatState(runState: starRunB);
-starStateA.AddPlayer(starRunA.Players[0]);
-starStateB.AddPlayer(starRunB.Players[0]);
-var bangzhuiA = (Bangzhui)ModelDb.Relic<Bangzhui>().ToMutable();
-var bangzhuiB = (Bangzhui)ModelDb.Relic<Bangzhui>().ToMutable();
-starRunA.Players[0].AddRelicInternal(bangzhuiA);
-starRunB.Players[0].AddRelicInternal(bangzhuiB);
-var generateStar = AccessTools.Method(typeof(Bangzhui), "GenerateStardustCard");
-var starIds = new HashSet<ModelId>();
-for (int battle = 0; battle < 32; battle++)
-{
-    var a = (CardModel)generateStar.Invoke(bangzhuiA, null)!;
-    var b = (CardModel)generateStar.Invoke(bangzhuiB, null)!;
-    if (a is not MegaCrit.Sts2.Core.Models.Cards.Stardust || !a.Keywords.Contains(CardKeyword.Ethereal) || !a.Keywords.Contains(CardKeyword.Exhaust))
-        throw new Exception("Bangzhui did not generate Stardust with Ethereal and Exhaust");
-    if (a.Id != b.Id || bangzhuiA.RollIndex != bangzhuiB.RollIndex) throw new Exception("Bangzhui peer random streams differ");
-    starIds.Add(a.Id);
-}
-Assert(starIds.Count == 1 && starIds.Contains(ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.Stardust>().Id), "Bangzhui always generates the vanilla Stardust card");
-Assert(bangzhuiA.RollIndex == 0 && bangzhuiB.RollIndex == 0, "Bangzhui generates matching Stardust with Ethereal and Exhaust without consuming RNG across 32 simulated battles");
-Assert(((Bangzhui)RelicModel.FromSerializable(bangzhuiA.ToSerializable())).RollIndex == 0, "Bangzhui remains free of random generation after save/load");
+var bangzhuiRun = NewRun(1);
+var bangzhuiPlayer = bangzhuiRun.Players[0];
+var bangzhuiRelic = (Bangzhui)ModelDb.Relic<Bangzhui>().ToMutable();
+Assert(bangzhuiRelic.Rarity == MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Rare && bangzhuiRelic.HasUponPickupEffect,
+    "Bangzhui is a Rare Regent relic with a pickup effect");
+bangzhuiPlayer.AddRelicInternal(bangzhuiRelic);
+await bangzhuiRelic.AfterObtained();
+Assert(bangzhuiPlayer.Deck.Cards.OfType<StinkyCat>().Count() == 1
+    && bangzhuiPlayer.Deck.Cards.OfType<MegaCrit.Sts2.Core.Models.Cards.Begone>().Count() == 1,
+    "Bangzhui adds StinkyCat and Begone to deck on pickup");
 // Enable the combat lifecycle gate for this isolated fixture, without replacing card-pile commands.
 var runningGetter = AccessTools.PropertyGetter(typeof(CombatManager), "IsInProgress");
 harness.Patch(runningGetter, prefix: new HarmonyMethod(typeof(EngineStubs), nameof(EngineStubs.Yes)));
@@ -537,13 +523,64 @@ try
             && ally.Creature.CurrentHp == ally.Creature.MaxHp - (ripe ? 2 : 5),
             "berry applies the specified ally effects and draws (ripe=" + ripe + ")");
     }
+    // Test StinkyCat: draws 1 + Exhaust MinionStrike count, fetches Begone from anywhere and sets cost to 0 until played.
+    var catRun = NewRun(1);
+    var catPlayer = catRun.Players[0];
+    catPlayer.ResetCombatState();
+    var catCombat = new CombatState(runState: catRun) { CurrentSide = CombatSide.Player };
+    catCombat.AddPlayer(catPlayer);
+    for (int d = 0; d < 4; d++)
+        await CardPileCmd.Add(catCombat.CreateCard<StrikeIronclad>(catPlayer), PileType.Draw);
+    await CardPileCmd.Add(catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.MinionStrike>(catPlayer), PileType.Exhaust);
+    await CardPileCmd.Add(catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.MinionStrike>(catPlayer), PileType.Exhaust);
+    var begoneInExhaust = catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.Begone>(catPlayer);
+    await CardPileCmd.Add(begoneInExhaust, PileType.Exhaust);
+    var stinkyCat = catCombat.CreateCard<StinkyCat>(catPlayer);
+    await (Task)AccessTools.Method(typeof(StinkyCat), "OnPlay").Invoke(stinkyCat, [new ThrowingPlayerChoiceContext(), null])!;
+    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is StrikeIronclad) == 3,
+        "StinkyCat draws 1 plus 1 per MinionStrike in Exhaust pile");
+    Assert(begoneInExhaust.Pile?.Type == PileType.Hand && begoneInExhaust.EnergyCost.GetWithModifiers(CostModifiers.All) == 0,
+        "StinkyCat moves Begone from Exhaust to hand and reduces its cost to 0 until played");
+
+    // Test Alster: 2 Ritual on combat start + 25% more enemy damage taken.
+    var alsterRelic = (Alster)ModelDb.Relic<Alster>().ToMutable();
+    catPlayer.AddRelicInternal(alsterRelic);
+    await alsterRelic.BeforeCombatStart();
+    var alsterEnemy = catCombat.CreateCreature(ModelDb.Monster<Pink>().ToMutable(), CombatSide.Enemy, null);
+    catCombat.AddCreature(alsterEnemy);
+    Assert(catPlayer.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.RitualPower>()?.Amount == 2,
+        "Alster grants 2 Ritual at combat start");
+    Assert(alsterRelic.ModifyDamageMultiplicative(catPlayer.Creature, 10, ValueProp.Move, alsterEnemy, null, null) == 1.25m
+        && alsterRelic.ModifyDamageMultiplicative(alsterEnemy, 10, ValueProp.Move, catPlayer.Creature, null, null) == 1m,
+        "Alster increases enemy attack damage taken by 25%");
+
+    // Test Kitty: extra turn if hand has no Uncommon/Rare, +2 Energy & +2 Draw on extra turn, once per combat.
+    var kittyRun = NewRun(1);
+    var kittyPlayer = kittyRun.Players[0];
+    kittyPlayer.ResetCombatState();
+    var kittyCombat = new CombatState(runState: kittyRun) { CurrentSide = CombatSide.Player };
+    kittyCombat.AddPlayer(kittyPlayer);
+    var kittyRelic = (Kitty)ModelDb.Relic<Kitty>().ToMutable();
+    kittyPlayer.AddRelicInternal(kittyRelic);
+    await kittyRelic.BeforeCombatStart();
+    await kittyRelic.AfterSideTurnStart(CombatSide.Player, [kittyPlayer.Creature], kittyCombat);
+    var uncommonInHand = kittyCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.Inflame>(kittyPlayer);
+    await CardPileCmd.Add(uncommonInHand, PileType.Hand);
+    Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty does not trigger when hand has an Uncommon card");
+    await CardPileCmd.Add(uncommonInHand, PileType.Discard);
+    await CardPileCmd.Add(kittyCombat.CreateCard<StrikeIronclad>(kittyPlayer), PileType.Hand);
+    Assert(kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty triggers extra turn when hand has no Uncommon or Rare cards");
+    await kittyRelic.AfterTakingExtraTurn(kittyPlayer);
+    Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty triggers only once per combat");
+    for (int d = 0; d < 3; d++)
+        await CardPileCmd.Add(kittyCombat.CreateCard<DefendIronclad>(kittyPlayer), PileType.Draw);
+    int kittyEnergyBefore = kittyPlayer.PlayerCombatState!.Energy;
+    int kittyHandBefore = PileType.Hand.GetPile(kittyPlayer).Cards.Count;
+    await kittyRelic.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), kittyPlayer);
+    Assert(kittyPlayer.PlayerCombatState!.Energy == kittyEnergyBefore + 2
+        && PileType.Hand.GetPile(kittyPlayer).Cards.Count == kittyHandBefore + 2,
+        "Kitty grants +2 Energy and draws 2 extra cards at the start of the extra turn");
     harness.Unpatch(drawMoveNext, HarmonyPatchType.Transpiler, harness.Id);
-    foreach (var (relic, run) in new[] { (bangzhuiA, starRunA), (bangzhuiB, starRunB) })
-    {
-        run.Players[0].ResetCombatState();
-        await relic.BeforeCombatStart();
-        Assert(run.Players[0].PlayerCombatState!.DrawPile.Cards.Single() is MegaCrit.Sts2.Core.Models.Cards.Stardust && run.Players[0].PlayerCombatState!.Hand.Cards.Count == 0, "Bangzhui actual combat-start hook adds Stardust to draw pile, not hand");
-    }
 }
 finally { harness.Unpatch(runningGetter, HarmonyPatchType.Prefix, harness.Id); }
 var blasphemer = (BlasphemerPower)ModelDb.Power<BlasphemerPower>().ToMutable();
@@ -651,6 +688,7 @@ var expectedTransformedIds = pfPlayer.Deck.Cards
         if (c.Rarity == CardRarity.Basic && c.Tags.Contains(CardTag.Defend)) return ModelDb.Card<DefendNecrobinder>().Id;
         return idx < necroPoolCards.Length ? necroPoolCards[idx].Id : ModelDb.Card<Unleash>().Id;
     })
+    .Concat([ModelDb.Card<Bodyguard>().Id, ModelDb.Card<Unleash>().Id])
     .OrderBy(id => id.ToString(), StringComparer.Ordinal)
     .ToArray();
 var pfRelic = (PondFish)ModelDb.Relic<PondFish>().ToMutable();
@@ -664,6 +702,9 @@ Assert(pfPlayer.Deck.Cards.Select(c => c.Id).OrderBy(id => id.ToString(), String
     "PondFish maps Strike/Defend to Necrobinder Strike/Defend, transforms other character cards by index, and preserves non-character cards");
 Assert(pfPlayer.Deck.Cards.OfType<StrikeNecrobinder>().Count(c => c.CurrentUpgradeLevel == 1 && c.Enchantment is MegaCrit.Sts2.Core.Models.Enchantments.Slither) == 1,
     "PondFish preserves up to 1 upgrade level and compatible enchantments on transformed cards");
+Assert(pfPlayer.Deck.Cards.OfType<Bodyguard>().Any(c => c.IsUpgraded)
+    && pfPlayer.Deck.Cards.OfType<Unleash>().Any(c => c.IsUpgraded),
+    "PondFish adds an upgraded Bodyguard and an upgraded Unleash to the deck");
 Assert(Player.FromSerializable(pfPlayer.ToSerializable()).Character is Necrobinder,
     "PondFish character change survives player serialization");
 var pfRewards = pfRelic.BuildCompensationRewards(pfPlayer, ModelDb.Character<Necrobinder>());

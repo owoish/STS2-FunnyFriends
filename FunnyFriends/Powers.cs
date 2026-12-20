@@ -2,19 +2,6 @@ using MegaCrit.Sts2.Core.Models.Relics;
 
 namespace FunnyFriends;
 
-public sealed class CutenessPower : FriendPower
-{
-    public override PowerType Type => PowerType.Debuff;
-    public override List<(string, string)> Localization => new PowerLoc("萌化", "在具有攻击意图的回合，[gold]力量[/gold]视为减少[blue]999[/blue]。", "[blue]{Amount}[/blue]回合内，在具有攻击意图的回合，[gold]力量[/gold]视为减少[blue]999[/blue]。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<StrengthPower>()];
-    public override decimal ModifyDamageAdditive(Creature? target, decimal amount, ValueProp props, Creature? dealer, CardModel? source, CardPlay? play)
-        => dealer == Owner && Owner.Monster?.IntendsToAttack == true && props.IsPoweredAttack() ? -999 : 0;
-    public override async Task AfterSideTurnEnd(PlayerChoiceContext context, CombatSide side, IEnumerable<Creature> participants)
-    {
-        if (participants.Contains(Owner)) await PowerCmd.Decrement(this);
-    }
-}
-
 public sealed class FxNoBlockPower : FriendPower
 {
     public override PowerType Type => PowerType.Debuff;

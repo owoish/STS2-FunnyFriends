@@ -45,6 +45,27 @@ public sealed class SnakeDoesNotBite() : FriendCard(2, "蛇不咬", "")
     protected override Task OnPlay(PlayerChoiceContext context, CardPlay play) => Task.CompletedTask;
 }
 
+public sealed class StinkyCat() : FriendCard(0, "臭猫",
+    "抽[blue]1[/blue]张牌。[gold]消耗堆[/gold]中每有一张[gold]仆从打击[/gold]，额外抽[blue]1[/blue]张牌。\n无论何处，将所有[gold]下去！[/gold]置入你的[gold]手牌[/gold]，使它们在打出前耗能降为[blue]0[/blue]。")
+{
+    public override string CustomPortraitPath => "res://FunnyFriends/portraits/stinky-cat.tres";
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+        [HoverTipFactory.FromCard<MinionStrike>(), HoverTipFactory.FromCard<Begone>()];
+
+    protected override async Task OnPlay(PlayerChoiceContext context, CardPlay play)
+    {
+        int bonusDraws = PileType.Exhaust.GetPile(Owner).Cards.Count(c => c is MinionStrike);
+        await CardPileCmd.Draw(context, 1 + bonusDraws, Owner);
+
+        var begones = Owner.PlayerCombatState!.AllCards.OfType<Begone>().ToArray();
+        var toMove = begones.Where(c => c.Pile?.Type != PileType.Hand).ToArray();
+        if (toMove.Length > 0)
+            await CardPileCmd.Add(toMove, PileType.Hand);
+        foreach (var begone in begones)
+            begone.EnergyCost.SetUntilPlayed(0, reduceOnly: true);
+    }
+}
+
 public sealed class Fx() : FriendCard(1, "fx", "随机触发以下9种效果之一：\n将10张[gold]蛇不咬[/gold]加入[gold]抽牌堆[/gold]；下回合由瓦库接管；\n2回合内无法获得[gold]格挡[/gold]；[red]渎神[/red]并获得3点[gold]能量[/gold]、抽2张牌；\n将[gold]手牌[/gold]洗回并抽等量牌；将所有[gold]药水[/gold]替换为随机[gold]药水[/gold]；\n获得3点[gold]能量[/gold]并抽3张牌；获得100[gold]金币[/gold]；战后额外获得1件随机[gold]遗物[/gold]。")
 {
     public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust, CardKeyword.Ethereal];

@@ -54,14 +54,15 @@ public sealed class PondFish : FriendRelic
 
     public override List<(string, string)> Localization => new RelicLoc(
         "池鱼",
-        "拾起后，将你变为[gold]亡灵契约师[/gold]；初始遗物变为[gold]亡灵契约师[/gold]的初始遗物（若已经过[gold]欧罗巴斯之触[/gold]升级，则变为升级版）；你的打击与防御变为亡灵契约师的打击与防御，其余本角色卡牌变化为亡灵契约师卡池中同索引的牌（超出索引则变为[gold]出击[/gold]），并保留最多[blue]1[/blue]层升级与附魔。\n作为补偿，获得[blue]2[/blue]次删牌奖励与[blue]8[/blue]份亡灵契约师分类型卡牌奖励。",
+        "拾起后，将你变为[gold]亡灵契约师[/gold]；初始遗物变为[gold]亡灵契约师[/gold]的初始遗物（若已经过[gold]欧罗巴斯之触[/gold]升级，则变为升级版）；你的打击与防御变为亡灵契约师的打击与防御，其余本角色卡牌变化为亡灵契约师卡池中同索引的牌（超出索引则变为[gold]出击[/gold]），并保留最多[blue]1[/blue]层升级与附魔；再将[blue]1[/blue]张已升级的[gold]护卫[/gold]与[blue]1[/blue]张已升级的[gold]出击[/gold]加入你的[gold]牌组[/gold]。\n作为补偿，获得[blue]2[/blue]次删牌奖励与[blue]8[/blue]份亡灵契约师分类型卡牌奖励。",
         "既然来了，就一起玩亡灵契约师吧。");
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
         ModelDb.Relic<BoundPhylactery>().HoverTip,
         ModelDb.Relic<PhylacteryUnbound>().HoverTip,
-        HoverTipFactory.FromCard<Unleash>()
+        HoverTipFactory.FromCard<Bodyguard>(true),
+        HoverTipFactory.FromCard<Unleash>(true)
     ];
 
     public override async Task AfterObtained()
@@ -87,7 +88,14 @@ public sealed class PondFish : FriendRelic
         if (oldCharacter is not Necrobinder)
             await TransformCharacterCards(owner, oldCharacter, necro);
 
-        // 4. Offer compensation rewards: 2 card removals + 8 (Rarity, Type) 3-choice card rewards.
+        // 4. Add an upgraded Bodyguard and an upgraded Unleash to deck via standard pipeline.
+        var bodyguard = owner.RunState.CreateCard<Bodyguard>(owner);
+        bodyguard.UpgradeInternal();
+        var unleash = owner.RunState.CreateCard<Unleash>(owner);
+        unleash.UpgradeInternal();
+        CardAddPreview.Show(await CardPileCmd.Add([bodyguard, unleash], PileType.Deck), 2f);
+
+        // 5. Offer compensation rewards: 2 card removals + 8 (Rarity, Type) 3-choice card rewards.
         var rewards = BuildCompensationRewards(owner, necro);
         if (TestMode.IsOff)
             await RewardsCmd.OfferCustom(owner, rewards);
