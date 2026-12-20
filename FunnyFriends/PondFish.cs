@@ -54,7 +54,7 @@ public sealed class PondFish : FriendRelic
 
     public override List<(string, string)> Localization => new RelicLoc(
         "池鱼",
-        "拾起后，将你变为[gold]亡灵契约师[/gold]；初始遗物变为[gold]亡灵契约师[/gold]的初始遗物（若已经过[gold]欧罗巴斯之触[/gold]升级，则变为升级版）；将你牌组中所有本角色卡牌变化为亡灵契约师卡池中同索引的牌（超出索引则变为[gold]出击[/gold]）。\n作为补偿，获得[blue]2[/blue]次删牌奖励与[blue]8[/blue]份亡灵契约师分类型卡牌奖励。",
+        "拾起后，将你变为[gold]亡灵契约师[/gold]；初始遗物变为[gold]亡灵契约师[/gold]的初始遗物（若已经过[gold]欧罗巴斯之触[/gold]升级，则变为升级版）；你的打击与防御变为亡灵契约师的打击与防御，其余本角色卡牌变化为亡灵契约师卡池中同索引的牌（超出索引则变为[gold]出击[/gold]），并保留最多[blue]1[/blue]层升级与附魔。\n作为补偿，获得[blue]2[/blue]次删牌奖励与[blue]8[/blue]份亡灵契约师分类型卡牌奖励。",
         "既然来了，就一起玩亡灵契约师吧。");
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -145,6 +145,8 @@ public sealed class PondFish : FriendRelic
             oldIndexById.TryAdd(oldPoolCards[i].Id, i);
 
         var necroPoolCards = necro.CardPool.AllCards.ToArray();
+        var strikeNecro = ModelDb.Card<StrikeNecrobinder>();
+        var defendNecro = ModelDb.Card<DefendNecrobinder>();
         var unleash = ModelDb.Card<Unleash>();
 
         var transformations = new List<CardTransformation>();
@@ -153,8 +155,23 @@ public sealed class PondFish : FriendRelic
             if (!oldIndexById.TryGetValue(card.Id, out int idx))
                 continue;
 
-            var targetCanonical = idx < necroPoolCards.Length ? necroPoolCards[idx] : unleash;
+            CardModel targetCanonical;
+            if (card.Rarity == CardRarity.Basic && card.Tags.Contains(CardTag.Strike))
+                targetCanonical = strikeNecro;
+            else if (card.Rarity == CardRarity.Basic && card.Tags.Contains(CardTag.Defend))
+                targetCanonical = defendNecro;
+            else
+                targetCanonical = idx < necroPoolCards.Length ? necroPoolCards[idx] : unleash;
+
             var replacement = owner.RunState.CreateCard(targetCanonical, owner);
+            if (card.IsUpgraded && replacement.IsUpgradable)
+                replacement.UpgradeInternal();
+            if (card.Enchantment is { } enchant)
+            {
+                var freshEnchant = enchant.CanonicalInstance.ToMutable();
+                if (freshEnchant.CanEnchant(replacement))
+                    CardCmd.Enchant(freshEnchant, replacement, enchant.Amount);
+            }
             transformations.Add(new CardTransformation(card, replacement));
         }
 

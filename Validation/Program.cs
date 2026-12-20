@@ -633,6 +633,10 @@ var pfPlayer = ironcladRun.Players[0];
 pfPlayer.AddRelicInternal(ModelDb.Relic<MegaCrit.Sts2.Core.Models.Relics.BurningBlood>().ToMutable());
 foreach (var starterCard in ModelDb.Character<Ironclad>().StartingDeck)
     await CardPileCmd.Add(ironcladRun.CreateCard(starterCard, pfPlayer), PileType.Deck);
+// Upgrade and enchant one Strike to verify Strike -> StrikeNecrobinder preserves 1 upgrade + enchantment.
+var upgradedStrike = pfPlayer.Deck.Cards.OfType<StrikeIronclad>().First();
+CardCmd.Upgrade(upgradedStrike);
+CardCmd.Enchant<MegaCrit.Sts2.Core.Models.Enchantments.Slither>(upgradedStrike, 1);
 pfPlayer.PopulateRelicGrabBagIfNecessary(new MegaCrit.Sts2.Core.Random.Rng(42));
 var colorlessKeep = ironcladRun.CreateCard<AngryUser>(pfPlayer);
 await CardPileCmd.Add(colorlessKeep, PileType.Deck);
@@ -643,6 +647,8 @@ var expectedTransformedIds = pfPlayer.Deck.Cards
     {
         int idx = Array.FindIndex(oldPoolCards, p => p.Id == c.Id);
         if (idx < 0) return c.Id;
+        if (c.Rarity == CardRarity.Basic && c.Tags.Contains(CardTag.Strike)) return ModelDb.Card<StrikeNecrobinder>().Id;
+        if (c.Rarity == CardRarity.Basic && c.Tags.Contains(CardTag.Defend)) return ModelDb.Card<DefendNecrobinder>().Id;
         return idx < necroPoolCards.Length ? necroPoolCards[idx].Id : ModelDb.Card<Unleash>().Id;
     })
     .OrderBy(id => id.ToString(), StringComparer.Ordinal)
@@ -655,7 +661,9 @@ Assert(pfPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.BoundPhylactery>() != 
     && pfPlayer.GetRelic<MegaCrit.Sts2.Core.Models.Relics.BurningBlood>() == null,
     "PondFish replaces BurningBlood with BoundPhylactery");
 Assert(pfPlayer.Deck.Cards.Select(c => c.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal).SequenceEqual(expectedTransformedIds),
-    "PondFish transforms character cards by Necrobinder pool index and preserves non-character cards");
+    "PondFish maps Strike/Defend to Necrobinder Strike/Defend, transforms other character cards by index, and preserves non-character cards");
+Assert(pfPlayer.Deck.Cards.OfType<StrikeNecrobinder>().Count(c => c.CurrentUpgradeLevel == 1 && c.Enchantment is MegaCrit.Sts2.Core.Models.Enchantments.Slither) == 1,
+    "PondFish preserves up to 1 upgrade level and compatible enchantments on transformed cards");
 Assert(Player.FromSerializable(pfPlayer.ToSerializable()).Character is Necrobinder,
     "PondFish character change survives player serialization");
 var pfRewards = pfRelic.BuildCompensationRewards(pfPlayer, ModelDb.Character<Necrobinder>());
