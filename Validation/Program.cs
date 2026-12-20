@@ -59,7 +59,7 @@ AccessTools.Method(savedSpireFieldPatch, "AddFieldsSorted").Invoke(null, null);
 ModelDb.InitIds();
 Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 8, "8 mod cards registered in vanilla token pool");
 Assert(ModelDb.CardPool<StatusCardPool>().AllCards.OfType<CrossBomb>().Count() == 1, "CrossBomb registered in vanilla status pool");
-Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 23, "23 relics in shared pool");
+Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 27, "27 relics in shared pool");
 Assert(ModelDb.RelicPool<RegentRelicPool>().AllRelics.OfType<Bangzhui>().Count() == 1, "Bangzhui only in Regent pool");
 Assert(ModelDb.RelicPool<IroncladRelicPool>().AllRelics.OfType<PerfectCard>().Count() == 1, "PerfectCard only in Ironclad pool");
 
@@ -584,6 +584,7 @@ try
     Assert(kittyPlayer.PlayerCombatState!.Energy == kittyEnergyBefore
         && PileType.Hand.GetPile(kittyPlayer).Cards.Count == kittyHandBefore,
         "Kitty no longer grants bonus Energy or extra Draw on the extra turn");
+    await ZodiacChecks.CheckNewCombat(Assert);
     harness.Unpatch(drawMoveNext, HarmonyPatchType.Transpiler, harness.Id);
 }
 finally { harness.Unpatch(runningGetter, HarmonyPatchType.Prefix, harness.Id); }

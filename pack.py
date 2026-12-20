@@ -48,6 +48,10 @@ def build_compressed_textures():
     (pink_dir / 'card.png').write_bytes((pink_dir / 'pink_idle_00.png').read_bytes())
     for name in ('card.png', 'pink_idle_00.png', 'ghost_idle_00.png', 'dog.png'):
         write_compressed_texture(pink_dir / name)
+    shooters_dir = PROJECT / 'FunnyFriends/shooters'
+    if shooters_dir.exists():
+        for png_path in sorted(shooters_dir.glob('*.png')):
+            write_compressed_texture(png_path)
 
 
 def build_card_portraits():

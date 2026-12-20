@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
+using System.Reflection;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.Models.Enchantments;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rewards;
 
 namespace FunnyFriends;
@@ -375,5 +378,272 @@ internal static class CancerHealHook
             relic.Flash();
             await CreatureCmd.GainMaxHp(creature, 1m);
         }
+    }
+}
+
+public sealed class Gemini : ZodiacRelic
+{
+    private int? _lastPlayedCost;
+    private bool _triggeredThisTurn;
+
+    protected override string Art => "gemini";
+    public override List<(string, string)> Localization => new RelicLoc("双子座",
+        "每当你连续打出两张费用相同的牌时，抽[blue]1[/blue]张牌。每回合限一次。", "心有灵犀。");
+
+    public override Task BeforeCombatStart()
+    {
+        _lastPlayedCost = null;
+        _triggeredThisTurn = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    {
+        if (side != Owner.Creature.Side || !participants.Contains(Owner.Creature))
+            return Task.CompletedTask;
+
+        _lastPlayedCost = null;
+        _triggeredThisTurn = false;
+        Status = RelicStatus.Active;
+        return Task.CompletedTask;
+    }
+
+    public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    {
+        if (cardPlay.Card.Owner != Owner)
+            return;
+
+        int cost = cardPlay.Resources.EnergyValue;
+        if (!_triggeredThisTurn && _lastPlayedCost == cost)
+        {
+            _triggeredThisTurn = true;
+            Status = RelicStatus.Normal;
+            Flash();
+            await CardPileCmd.Draw(choiceContext, 1, Owner);
+        }
+
+        _lastPlayedCost = cost;
+    }
+
+    public override Task AfterCombatEnd(CombatRoom _)
+    {
+        _lastPlayedCost = null;
+        _triggeredThisTurn = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class Leo : ZodiacRelic
+{
+    private readonly HashSet<uint> _freeEntryIds = [];
+    private MerchantInventory? _trackedInventory;
+    private int _trackedFloor = -1;
+
+    protected override string Art => "leo";
+    public override List<(string, string)> Localization => new RelicLoc("狮子座",
+        "你不再能获得[gold]金币[/gold]。进入商店房间时，使随机[blue]3[/blue]件商品免费。", "王者免单。");
+
+    public override decimal ModifyGoldGained(Player player, decimal amount)
+        => player == Owner ? 0m : amount;
+
+    public override Task AfterModifyingGoldGained(Player player, decimal amount)
+    {
+        if (player == Owner && amount > 0m)
+            Flash();
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterRoomEntered(AbstractRoom room)
+    {
+        if (room is MerchantRoom)
+        {
+            if (EnsureFreeEntries(Owner, TryGetInventory(Owner)) && _freeEntryIds.Count > 0)
+                Flash();
+        }
+        else
+        {
+            _trackedInventory = null;
+            _freeEntryIds.Clear();
+        }
+        return Task.CompletedTask;
+    }
+
+    public override decimal ModifyMerchantPrice(Player player, MerchantEntry entry, decimal cost)
+    {
+        if (player != Owner)
+            return cost;
+
+        EnsureFreeEntries(player, TryGetInventory(player));
+        return entry.Id is uint id && _freeEntryIds.Contains(id) ? 0m : cost;
+    }
+
+    public override Task AfterItemPurchased(Player player, MerchantEntry itemPurchased, int goldSpent)
+    {
+        if (player == Owner && itemPurchased.Id is uint id && _freeEntryIds.Remove(id))
+            Flash();
+        return Task.CompletedTask;
+    }
+
+    public void InitFreeEntriesForInventory(MerchantInventory inventory)
+    {
+        EnsureFreeEntries(Owner, inventory);
+    }
+
+    private static MerchantInventory? TryGetInventory(Player player)
+    {
+        try
+        {
+            return RunManager.Instance.MerchantSynchronizer?.GetInventoryFor(player);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private bool EnsureFreeEntries(Player player, MerchantInventory? inventory)
+    {
+        if (inventory is null)
+            return false;
+
+        int floor = player.RunState.TotalFloor;
+        if (ReferenceEquals(_trackedInventory, inventory) && _trackedFloor == floor)
+            return false;
+
+        _trackedInventory = inventory;
+        _trackedFloor = floor;
+        _freeEntryIds.Clear();
+
+        var candidates = inventory.AllEntries
+            .Where(e => e.IsStocked && e.Id.HasValue)
+            .OrderBy(e => e.Id!.Value)
+            .ToList();
+        var rng = new Rng(player, Id, (ulong)floor ^ 0x4C454F53484F50UL);
+        int count = Math.Min(3, candidates.Count);
+        for (int i = 0; i < count; i++)
+        {
+            var picked = rng.NextItem(candidates)!;
+            candidates.Remove(picked);
+            _freeEntryIds.Add(picked.Id!.Value);
+        }
+        return true;
+    }
+}
+
+public sealed class Scorpio : ZodiacRelic
+{
+    protected override string Art => "scorpio";
+    public override List<(string, string)> Localization => new RelicLoc("天蝎座",
+        "每当你受到来自敌人的攻击伤害时，给予攻击者[blue]4[/blue]层[gold]中毒[/gold]。", "以毒攻毒。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<PoisonPower>()];
+
+    public override async Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource)
+    {
+        if (!CombatManager.Instance.IsInProgress || target != Owner.Creature || dealer is null || !dealer.IsEnemy || dealer.IsDead)
+            return;
+
+        if (!props.IsPoweredAttack() || result.TotalDamage <= 0)
+            return;
+
+        Flash();
+        await PowerCmd.Apply<PoisonPower>(choiceContext, dealer, 4m, Owner.Creature, null);
+    }
+}
+
+public static class ZodiacTreasureScope
+{
+    public const float TriggerChance = 0.05f;
+    private static RelicGrabBag? _targetBag;
+    private static Queue<RelicModel>? _zodiacQueue;
+
+    public static bool Begin(IRunState runState, RelicGrabBag sharedGrabBag, float? rollOverride = null)
+    {
+        End();
+        var rng = new Rng(runState.Rng.Seed ^ 0x5A4F444941435452UL ^ (ulong)runState.TotalFloor);
+        float roll = rollOverride ?? rng.NextFloat();
+        if (roll >= TriggerChance)
+            return false;
+
+        var available = ModelDb.RelicPool<SharedRelicPool>().AllRelics
+            .OfType<ZodiacRelic>()
+            .Where(r => sharedGrabBag.Contains(r) && r.IsAllowed(runState))
+            .OrderBy(r => r.Id.Entry, StringComparer.Ordinal)
+            .ToList();
+
+        if (available.Count == 0)
+            return false;
+
+        var queue = new Queue<RelicModel>();
+        while (available.Count > 0)
+        {
+            var picked = rng.NextItem(available)!;
+            available.Remove(picked);
+            queue.Enqueue(picked);
+        }
+
+        _targetBag = sharedGrabBag;
+        _zodiacQueue = queue;
+        return true;
+    }
+
+    public static bool TryPull(RelicGrabBag bag, IRunState runState, out RelicModel? relic)
+    {
+        relic = null;
+        if (!ReferenceEquals(bag, _targetBag) || _zodiacQueue is null)
+            return false;
+
+        while (_zodiacQueue.Count > 0)
+        {
+            var next = _zodiacQueue.Dequeue();
+            if (bag.Contains(next) && next.IsAllowed(runState))
+            {
+                bag.Remove(next);
+                foreach (var player in runState.Players)
+                    player.RelicGrabBag.Remove(next);
+                relic = next;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void End()
+    {
+        _targetBag = null;
+        _zodiacQueue = null;
+    }
+}
+
+[HarmonyPatch(typeof(TreasureRoomRelicSynchronizer), nameof(TreasureRoomRelicSynchronizer.BeginRelicPicking))]
+internal static class ZodiacTreasureBeginPatch
+{
+    private static readonly FieldInfo RunStateField = AccessTools.Field(typeof(TreasureRoomRelicSynchronizer), "_runState")!;
+    private static readonly FieldInfo SharedBagField = AccessTools.Field(typeof(TreasureRoomRelicSynchronizer), "_sharedGrabBag")!;
+
+    private static void Prefix(TreasureRoomRelicSynchronizer __instance)
+    {
+        if (RunStateField.GetValue(__instance) is IRunState runState
+            && SharedBagField.GetValue(__instance) is RelicGrabBag sharedBag)
+        {
+            ZodiacTreasureScope.Begin(runState, sharedBag);
+        }
+    }
+
+    private static void Finalizer() => ZodiacTreasureScope.End();
+}
+
+[HarmonyPatch(typeof(RelicGrabBag), nameof(RelicGrabBag.PullFromFront), [typeof(RelicRarity), typeof(IRunState)])]
+internal static class ZodiacTreasurePullPatch
+{
+    private static bool Prefix(RelicGrabBag __instance, IRunState runState, ref RelicModel? __result)
+    {
+        if (ZodiacTreasureScope.TryPull(__instance, runState, out var zodiac))
+        {
+            __result = zodiac;
+            return false;
+        }
+        return true;
     }
 }

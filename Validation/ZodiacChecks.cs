@@ -10,6 +10,8 @@ using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -18,6 +20,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Enchantments;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.RelicPools;
@@ -37,6 +40,8 @@ internal static class ZodiacChecks
         await CheckAquarius(check);
         CheckVirgo(check);
         await CheckCancer(check);
+        await CheckLeo(check);
+        CheckZodiacTreasure(check);
     }
 
     private static RunState NewRun(int players = 1) => RunState.CreateForTest(
@@ -307,6 +312,110 @@ internal static class ZodiacChecks
             "Aries Royalties grants matching end-of-combat Gold reward");
     }
 
+    public static async Task CheckNewCombat(Action<bool, string> check)
+    {
+        var run = NewRun(2);
+        var player = run.Players[0];
+        var combat = new CombatState(runState: run);
+        foreach (var participant in run.Players)
+        {
+            participant.ResetCombatState();
+            combat.AddPlayer(participant);
+            participant.PlayerCombatState!.Phase = PlayerTurnPhase.Play;
+        }
+        var attack = combat.CreateCard<StrikeIronclad>(player);
+        var attackPlay = new CardPlay
+        {
+            Card = attack, Player = player, Target = null, ResultPile = PileType.Discard,
+            Resources = new() { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+            IsAutoPlay = false, PlayIndex = 0, PlayCount = 1
+        };
+        var context = new ThrowingPlayerChoiceContext();
+
+        // Gemini: playing two cards of the same cost consecutively draws 1 card, once per turn.
+        var gemini = AddRelic<Gemini>(player);
+        await gemini.BeforeCombatStart();
+        await gemini.AfterSideTurnStart(CombatSide.Player, [player.Creature], combat);
+        for (int i = 0; i < 4; i++)
+            await CardPileCmd.Add(combat.CreateCard<DefendIronclad>(player), PileType.Draw);
+        int geminiHand0 = PileType.Hand.GetPile(player).Cards.Count;
+        await gemini.AfterCardPlayed(context, attackPlay);
+        check(PileType.Hand.GetPile(player).Cards.Count == geminiHand0, "Gemini does not draw on first card played");
+        await gemini.AfterCardPlayed(context, attackPlay);
+        check(PileType.Hand.GetPile(player).Cards.Count == geminiHand0 + 1, "Gemini draws 1 card on two consecutive same-cost plays");
+        await gemini.AfterCardPlayed(context, attackPlay);
+        check(PileType.Hand.GetPile(player).Cards.Count == geminiHand0 + 1, "Gemini triggers only once per turn");
+        await gemini.AfterSideTurnStart(CombatSide.Player, [player.Creature], combat);
+        await gemini.AfterCardPlayed(context, attackPlay);
+        await gemini.AfterCardPlayed(context, attackPlay);
+        check(PileType.Hand.GetPile(player).Cards.Count == geminiHand0 + 2, "Gemini resets on next player turn");
+
+        // Scorpio: applies 4 Poison to attacking enemies.
+        var scorpio = AddRelic<Scorpio>(player);
+        var enemy1 = combat.CreateCreature((MonsterModel)ModelDb.Monster<BigDummy>().ToMutable(), CombatSide.Enemy, null);
+        combat.AddCreature(enemy1);
+        enemy1.SetMaxHpInternal(100);
+        enemy1.SetCurrentHpInternal(50);
+        var enemy2 = combat.CreateCreature((MonsterModel)ModelDb.Monster<BigDummy>().ToMutable(), CombatSide.Enemy, null);
+        combat.AddCreature(enemy2);
+        enemy2.SetMaxHpInternal(100);
+        enemy2.SetCurrentHpInternal(80);
+        var enemyAttackHit = new DamageResult(player.Creature, ValueProp.Move) { UnblockedDamage = 5 };
+        await scorpio.AfterDamageReceived(context, player.Creature, enemyAttackHit, ValueProp.Move, enemy1, null);
+        check(enemy1.GetPower<PoisonPower>()?.Amount == 4, "Scorpio applies 4 Poison to attacking enemy");
+        await scorpio.AfterDamageReceived(context, player.Creature, enemyAttackHit, ValueProp.Unpowered, enemy1, null);
+        check(enemy1.GetPower<PoisonPower>()?.Amount == 4, "Scorpio ignores non-attack damage");
+
+        // Sagittarius + 4 shooters: 60 HP, independent damage, turn-end / Fool tarot effects.
+        Creature SpawnPet<T>() where T : MonsterModel
+        {
+            var pet = combat.CreateCreature((T)ModelDb.Monster<T>().ToMutable(), player.Creature.Side, null);
+            player.PlayerCombatState!.AddPetInternal(pet);
+            combat.AddCreature(pet);
+            return pet;
+        }
+        var tarotIds = TarotCards.All.Select(c => c.Id).ToHashSet();
+        var foolCreature = SpawnPet<FoolShooter>();
+        var fool = (FoolShooter)foolCreature.Monster!;
+        check(foolCreature.MaxHp == 60 && foolCreature.CurrentHp == 60 && foolCreature.PetOwner == player,
+            "FoolShooter spawns as 60-HP pet owned by player");
+        int handBeforeTarot = PileType.Hand.GetPile(player).Cards.Count;
+        await fool.AfterPlayerTurnStart(context, player);
+        check(PileType.Hand.GetPile(player).Cards.Count == handBeforeTarot, "FoolShooter does not grant Tarot on turn 1");
+        await fool.AfterPlayerTurnStart(context, player);
+        check(PileType.Hand.GetPile(player).Cards.Count == handBeforeTarot + 1
+            && tarotIds.Contains(PileType.Hand.GetPile(player).Cards.Last().Id),
+            "FoolShooter grants a random Tarot card every 2 turns");
+        await fool.AfterDamageReceived(context, player.Creature, new DamageResult(player.Creature, ValueProp.Move) { UnblockedDamage = 10 }, ValueProp.Move, enemy1, null);
+        check(foolCreature.CurrentHp == 50, "Sagittarius shooter takes independent damage from enemy attacks");
+        int handBeforeDeath = PileType.Hand.GetPile(player).Cards.Count;
+        await fool.AfterDeath(context, foolCreature, null, false, 0f);
+        check(PileType.Hand.GetPile(player).Cards.Count == handBeforeDeath + 1
+            && tarotIds.Contains(PileType.Hand.GetPile(player).Cards.Last().Id),
+            "FoolShooter grants a random Tarot card on death");
+
+        var peaCreature = SpawnPet<PeaShooter>();
+        var pea = (PeaShooter)peaCreature.Monster!;
+        int enemy1Hp = enemy1.CurrentHp;
+        await pea.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
+        check(enemy1.CurrentHp == enemy1Hp - 8 && enemy2.CurrentHp == 80,
+            "PeaShooter deals 8 damage to the lowest-HP enemy at turn end");
+
+        var snowCreature = SpawnPet<SnowPeaShooter>();
+        var snow = (SnowPeaShooter)snowCreature.Monster!;
+        enemy1Hp = enemy1.CurrentHp;
+        await snow.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
+        check(enemy1.CurrentHp == enemy1Hp - 4 && (enemy1.GetPower<WeakPower>()?.Amount ?? 0) >= 1,
+            "SnowPeaShooter deals 4 damage and applies Weak to the lowest-HP enemy");
+
+        var repCreature = SpawnPet<RepeaterShooter>();
+        var rep = (RepeaterShooter)repCreature.Monster!;
+        enemy1Hp = enemy1.CurrentHp;
+        await rep.BeforeSideTurnEnd(context, CombatSide.Player, [player.Creature]);
+        check(enemy1.CurrentHp == enemy1Hp - 12,
+            "RepeaterShooter deals 6 damage twice to the lowest-HP enemy");
+    }
+
     private static async Task CheckCancer(Action<bool, string> check)
     {
         var run = NewRun(2);
@@ -371,5 +480,66 @@ internal static class ZodiacChecks
         var restored = (Virgo)RelicModel.FromSerializable(virgo.ToSerializable());
         check(restored.RewardsModified == 3 && restored.Status == RelicStatus.Disabled,
             "Virgo reward count and disabled state survive serialization");
+    }
+
+    private static async Task CheckLeo(Action<bool, string> check)
+    {
+        var run = NewRun(2);
+        var player = run.Players[0];
+        var ally = run.Players[1];
+        var leo = AddRelic<Leo>(player);
+        check(leo.ModifyGoldGained(player, 50m) == 0m && leo.ModifyGoldGained(ally, 50m) == 50m,
+            "Leo prevents only its owner from gaining Gold");
+
+        var potions = Enumerable.Range(0, 5)
+            .Select(_ =>
+            {
+                var e = (MerchantPotionEntry)RuntimeHelpers.GetUninitializedObject(typeof(MerchantPotionEntry));
+                AccessTools.Field(typeof(MerchantEntry), "_player").SetValue(e, player);
+                AccessTools.Property(typeof(MerchantPotionEntry), "Model").SetValue(e, ModelDb.Potion<FlexPotion>().ToMutable());
+                return e;
+            })
+            .ToList();
+        var inv = new MerchantInventory(player, [], [], [], potions, null, []);
+        inv.Setup();
+        leo.InitFreeEntriesForInventory(inv);
+        var freeEntries = inv.AllEntries.Where(e => leo.ModifyMerchantPrice(player, e, 100m) == 0m).ToList();
+        check(freeEntries.Count == 3, "Leo makes 3 random shop entries free");
+        var bought = freeEntries[0];
+        await leo.AfterItemPurchased(player, bought, 0);
+        check(leo.ModifyMerchantPrice(player, bought, 100m) == 100m,
+            "Leo consumes the free slot on purchase so restocked items are not free");
+    }
+
+    private static void CheckZodiacTreasure(Action<bool, string> check)
+    {
+        var run = NewRun(2);
+        var bag = run.SharedRelicGrabBag;
+        bag.Populate(run.Players[0], run.Rng.UpFront);
+
+        check(!ZodiacTreasureScope.Begin(run, bag, rollOverride: 0.50f),
+            "Treasure chest zodiac override does not trigger above 5%");
+
+        bool active = ZodiacTreasureScope.Begin(run, bag, rollOverride: 0.01f);
+        var r1 = bag.PullFromFront(RelicRarity.Common, run);
+        var r2 = bag.PullFromFront(RelicRarity.Uncommon, run);
+        ZodiacTreasureScope.End();
+        check(active && r1 is ZodiacRelic && r2 is ZodiacRelic && r1.Id != r2.Id,
+            "Triggered zodiac treasure chest fills all slots with distinct available Zodiac relics");
+
+        // Remove all but one zodiac relic to verify normal fallback fills remaining slots.
+        var remainingZodiacs = ModelDb.RelicPool<SharedRelicPool>().AllRelics
+            .OfType<ZodiacRelic>()
+            .Where(r => bag.Contains(r))
+            .ToList();
+        for (int i = 1; i < remainingZodiacs.Count; i++)
+            bag.Remove(remainingZodiacs[i]);
+
+        bool partialActive = ZodiacTreasureScope.Begin(run, bag, rollOverride: 0.01f);
+        var p1 = bag.PullFromFront(RelicRarity.Common, run);
+        var p2 = bag.PullFromFront(RelicRarity.Common, run);
+        ZodiacTreasureScope.End();
+        check(partialActive && p1 is ZodiacRelic && p2 is not null && p2 is not ZodiacRelic,
+            "Zodiac treasure chest falls back to normal relics when zodiac relics run out");
     }
 }
