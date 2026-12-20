@@ -59,7 +59,7 @@ public abstract class SagittariusShooter : CustomMonsterModel, ILocalizationProv
 
     public abstract Task ApplyDisplayPower(PlayerChoiceContext context);
 
-    public override async Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource)
+    public override async Task BeforeDamageReceived(PlayerChoiceContext choiceContext, Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
     {
         if (!CombatManager.Instance.IsInProgress || !Creature.IsAlive)
             return;
@@ -67,11 +67,12 @@ public abstract class SagittariusShooter : CustomMonsterModel, ILocalizationProv
         if (Creature.PetOwner is not { } owner || target != owner.Creature)
             return;
 
-        if (dealer is null || !dealer.IsEnemy || !props.IsPoweredAttack() || result.TotalDamage <= 0)
+        if (dealer is null || !dealer.IsEnemy || !props.IsPoweredAttack() || amount <= 0m)
             return;
 
-        // Shooters take independent damage from enemy attacks without absorbing damage for the player.
-        await CreatureCmd.Damage(choiceContext, Creature, result.TotalDamage, ValueProp.Unpowered, dealer);
+        // Shooters take unblockable independent damage from enemy attacks:
+        // they do not absorb damage for their owner, and the owner's Block cannot reduce or prevent it.
+        await CreatureCmd.Damage(choiceContext, Creature, amount, ValueProp.Unblockable | ValueProp.Unpowered, dealer);
     }
 
     protected Creature? FindLowestHpEnemy()

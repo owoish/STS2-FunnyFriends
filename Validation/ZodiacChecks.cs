@@ -391,8 +391,11 @@ internal static class ZodiacChecks
             && tarotIds.Contains(PileType.Hand.GetPile(player).Cards.Last().Id)
             && foolCreature.GetPower<FoolShooterPower>()?.Amount == 2,
             "FoolShooter grants a random Tarot card every 2 turns and resets buff");
-        await fool.AfterDamageReceived(context, player.Creature, new DamageResult(player.Creature, ValueProp.Move) { UnblockedDamage = 10 }, ValueProp.Move, enemy1, null);
-        check(foolCreature.CurrentHp == 50, "Sagittarius shooter takes independent damage from enemy attacks");
+        await CreatureCmd.GainBlock(player.Creature, 50m, ValueProp.Unpowered, null);
+        int ownerBlockBefore = player.Creature.Block;
+        await fool.BeforeDamageReceived(context, player.Creature, 10m, ValueProp.Move, enemy1, null);
+        check(foolCreature.CurrentHp == 50 && player.Creature.Block == ownerBlockBefore,
+            "Sagittarius shooter takes unblockable independent damage without consuming or being reduced by owner's Block");
         int handBeforeDeath = PileType.Hand.GetPile(player).Cards.Count;
         await fool.AfterDeath(context, foolCreature, null, false, 0f);
         check(PileType.Hand.GetPile(player).Cards.Count == handBeforeDeath + 1
