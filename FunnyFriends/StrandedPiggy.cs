@@ -189,7 +189,7 @@ public sealed class StrandedPiggy : CustomEventModel
             {
                 Name = MusicNodeName,
                 Stream = stream,
-                VolumeLinear = settings.VolumeMaster * settings.VolumeBgm
+                VolumeLinear = settings.VolumeMaster * settings.VolumeBgm * 1.5f
             };
             room.AddChild(audio);
 
@@ -197,7 +197,7 @@ public sealed class StrandedPiggy : CustomEventModel
             void UpdateVolume()
             {
                 if (GodotObject.IsInstanceValid(audio))
-                    audio.VolumeLinear = settings.VolumeMaster * settings.VolumeBgm;
+                    audio.VolumeLinear = settings.VolumeMaster * settings.VolumeBgm * 1.5f;
             }
             tree.ProcessFrame += UpdateVolume;
             audio.TreeExiting += () => tree.ProcessFrame -= UpdateVolume;
