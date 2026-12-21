@@ -146,7 +146,11 @@ public sealed class StrandedPiggy : CustomEventModel
             if (room.Layout is { } layout && PortraitField?.GetValue(layout) is TextureRect portrait)
             {
                 portrait.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
-                portrait.PivotOffset = portrait.Size * 0.5f;
+                // Anchor zoom pivot onto the midpoint between the piggy's eyes in piggy.png (norm: 0.294, 0.493).
+                float side = MathF.Min(portrait.Size.X, portrait.Size.Y);
+                float drawX = (portrait.Size.X - side) * 0.5f;
+                float drawY = (portrait.Size.Y - side) * 0.5f;
+                portrait.PivotOffset = new Vector2(drawX + side * 0.294f, drawY + side * 0.493f);
                 var tween = portrait.CreateTween();
                 tween.TweenProperty(portrait, "scale", new Vector2(scale, scale), 0.35)
                     .SetTrans(Tween.TransitionType.Back)
