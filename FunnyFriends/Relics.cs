@@ -72,15 +72,24 @@ public sealed class Bangzhui : FriendRelic
     public override RelicRarity Rarity => RelicRarity.Rare;
     public override bool HasUponPickupEffect => true;
     public override List<(string, string)> Localization => new RelicLoc("邦坠",
-        "拾起时，将[blue]1[/blue]张[gold]臭猫[/gold]和[blue]1[/blue]张[gold]下去！[/gold]加入你的[gold]牌组[/gold]。", "星光坠落。");
+        "拾起时，将[blue]1[/blue]张[gold]下去！[/gold]加入你的[gold]牌组[/gold]。战斗开始时，将[blue]1[/blue]张[gold]臭猫[/gold]洗入你的[gold]抽牌堆[/gold]。", "星光坠落。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.FromCard<StinkyCat>(), HoverTipFactory.FromCard<Begone>()];
+        [HoverTipFactory.FromCard<Begone>(), HoverTipFactory.FromCard<StinkyCat>()];
 
     public override async Task AfterObtained()
     {
-        var cat = Owner.RunState.CreateCard<StinkyCat>(Owner);
         var begone = Owner.RunState.CreateCard<Begone>(Owner);
-        CardAddPreview.Show(await CardPileCmd.Add([cat, begone], PileType.Deck), 2f);
+        CardAddPreview.Show(await CardPileCmd.Add([begone], PileType.Deck), 2f);
+    }
+
+    public override async Task BeforeCombatStart()
+    {
+        var combat = Owner.Creature.CombatState!;
+        var cat = combat.CreateCard<StinkyCat>(Owner);
+        Flash();
+        CardAddPreview.Show(
+            await CardPileCmd.AddGeneratedCardsToCombat([cat], PileType.Draw, Owner, CardPilePosition.Random),
+            2f, CardPreviewStyle.MessyLayout);
     }
 }
 

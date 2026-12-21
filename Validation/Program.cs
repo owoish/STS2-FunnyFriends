@@ -57,8 +57,10 @@ harness.CreateClassProcessor(savedSpireFieldPatch).Patch();
 MegaCrit.Sts2.Core.Multiplayer.Serialization.ModelIdSerializationCache.Init();
 AccessTools.Method(savedSpireFieldPatch, "AddFieldsSorted").Invoke(null, null);
 ModelDb.InitIds();
-Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 8, "8 mod cards registered in vanilla token pool");
-Assert(ModelDb.CardPool<StatusCardPool>().AllCards.OfType<CrossBomb>().Count() == 1, "CrossBomb registered in vanilla status pool");
+Assert(ModelDb.CardPool<TokenCardPool>().AllCards.OfType<BaseLib.Abstracts.CustomCardModel>().Count(c => c.GetType().Assembly == typeof(Ed).Assembly) == 7, "7 mod cards registered in vanilla token pool");
+Assert(ModelDb.CardPool<StatusCardPool>().AllCards.OfType<CrossBomb>().Count() == 1
+    && ModelDb.CardPool<StatusCardPool>().AllCards.OfType<StinkyCat>().Count() == 1,
+    "CrossBomb and StinkyCat registered in vanilla status pool");
 Assert(ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<FriendRelic>().Count() == 27, "27 relics in shared pool");
 Assert(ModelDb.RelicPool<RegentRelicPool>().AllRelics.OfType<Bangzhui>().Count() == 1, "Bangzhui only in Regent pool");
 Assert(ModelDb.RelicPool<IroncladRelicPool>().AllRelics.OfType<PerfectCard>().Count() == 1, "PerfectCard only in Ironclad pool");
@@ -303,9 +305,9 @@ Assert(bangzhuiRelic.Rarity == MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Ra
     "Bangzhui is a Rare Regent relic with a pickup effect");
 bangzhuiPlayer.AddRelicInternal(bangzhuiRelic);
 await bangzhuiRelic.AfterObtained();
-Assert(bangzhuiPlayer.Deck.Cards.OfType<StinkyCat>().Count() == 1
+Assert(bangzhuiPlayer.Deck.Cards.OfType<StinkyCat>().Count() == 0
     && bangzhuiPlayer.Deck.Cards.OfType<MegaCrit.Sts2.Core.Models.Cards.Begone>().Count() == 1,
-    "Bangzhui adds StinkyCat and Begone to deck on pickup");
+    "Bangzhui adds Begone (and not StinkyCat) to deck on pickup");
 // Enable the combat lifecycle gate for this isolated fixture, without replacing card-pile commands.
 var runningGetter = AccessTools.PropertyGetter(typeof(CombatManager), "IsInProgress");
 harness.Patch(runningGetter, prefix: new HarmonyMethod(typeof(EngineStubs), nameof(EngineStubs.Yes)));
@@ -523,24 +525,37 @@ try
             && ally.Creature.CurrentHp == ally.Creature.MaxHp - (ripe ? 2 : 5),
             "berry applies the specified ally effects and draws (ripe=" + ripe + ")");
     }
-    // Test StinkyCat: draws 1 + Exhaust MinionStrike count, fetches Begone from anywhere and sets cost to 0 until played.
+    // Test Bangzhui combat start + StinkyCat Status card (Unplayable, draw 1 on draw, +3 Joy on exhaust or transform).
     var catRun = NewRun(1);
     var catPlayer = catRun.Players[0];
     catPlayer.ResetCombatState();
     var catCombat = new CombatState(runState: catRun) { CurrentSide = CombatSide.Player };
     catCombat.AddPlayer(catPlayer);
-    for (int d = 0; d < 4; d++)
-        await CardPileCmd.Add(catCombat.CreateCard<StrikeIronclad>(catPlayer), PileType.Draw);
-    await CardPileCmd.Add(catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.MinionStrike>(catPlayer), PileType.Exhaust);
-    await CardPileCmd.Add(catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.MinionStrike>(catPlayer), PileType.Exhaust);
-    var begoneInExhaust = catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.Begone>(catPlayer);
-    await CardPileCmd.Add(begoneInExhaust, PileType.Exhaust);
-    var stinkyCat = catCombat.CreateCard<StinkyCat>(catPlayer);
-    await (Task)AccessTools.Method(typeof(StinkyCat), "OnPlay").Invoke(stinkyCat, [new ThrowingPlayerChoiceContext(), null])!;
-    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is StrikeIronclad) == 3,
-        "StinkyCat draws 1 plus 1 per MinionStrike in Exhaust pile");
-    Assert(begoneInExhaust.Pile?.Type == PileType.Hand && begoneInExhaust.EnergyCost.GetWithModifiers(CostModifiers.All) == 0,
-        "StinkyCat moves Begone from Exhaust to hand and reduces its cost to 0 until played");
+    var bangzhuiCombatRelic = (Bangzhui)ModelDb.Relic<Bangzhui>().ToMutable();
+    catPlayer.AddRelicInternal(bangzhuiCombatRelic);
+    await bangzhuiCombatRelic.BeforeCombatStart();
+    var shuffledCat = PileType.Draw.GetPile(catPlayer).Cards.OfType<StinkyCat>().SingleOrDefault();
+    Assert(shuffledCat is not null
+        && shuffledCat.Type == CardType.Status
+        && shuffledCat.Rarity == CardRarity.Status
+        && shuffledCat.Keywords.Contains(CardKeyword.Unplayable),
+        "Bangzhui shuffles an Unplayable Status StinkyCat into Draw pile at combat start");
+    await CardPileCmd.Add(shuffledCat!, PileType.Hand);
+    await CardPileCmd.Add(catCombat.CreateCard<StrikeIronclad>(catPlayer), PileType.Draw);
+    int handBeforeCatDraw = PileType.Hand.GetPile(catPlayer).Cards.Count;
+    await shuffledCat!.AfterCardDrawn(new ThrowingPlayerChoiceContext(), shuffledCat, fromHandDraw: false);
+    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count == handBeforeCatDraw + 1,
+        "StinkyCat draws 1 card when drawn");
+    int joysBeforeExhaust = PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy);
+    await shuffledCat.AfterCardExhausted(new ThrowingPlayerChoiceContext(), shuffledCat, causedByEthereal: false);
+    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy) == joysBeforeExhaust + 3,
+        "StinkyCat adds 3 Joy to hand when exhausted");
+    var catToTransform = catCombat.CreateCard<StinkyCat>(catPlayer);
+    await CardPileCmd.Add(catToTransform, PileType.Hand);
+    int joysBeforeTransform = PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy);
+    await CardCmd.Transform(catToTransform, catCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.MinionStrike>(catPlayer));
+    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy) == joysBeforeTransform + 3,
+        "StinkyCat adds 3 Joy to hand when transformed");
 
     // Test Alster: 2 Ritual on combat start + 25% more enemy damage taken.
     var alsterRelic = (Alster)ModelDb.Relic<Alster>().ToMutable();

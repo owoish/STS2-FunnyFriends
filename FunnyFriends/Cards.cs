@@ -45,24 +45,73 @@ public sealed class SnakeDoesNotBite() : FriendCard(2, "蛇不咬", "")
     protected override Task OnPlay(PlayerChoiceContext context, CardPlay play) => Task.CompletedTask;
 }
 
-public sealed class StinkyCat() : FriendCard(0, "臭猫",
-    "抽[blue]1[/blue]张牌。[gold]消耗堆[/gold]中每有一张[gold]仆从打击[/gold]，额外抽[blue]1[/blue]张牌。\n无论何处，将所有[gold]下去！[/gold]置入你的[gold]手牌[/gold]，使它们在打出前耗能降为[blue]0[/blue]。")
+[Pool(typeof(StatusCardPool))]
+public sealed class StinkyCat() : CustomCardModel(-1, CardType.Status, CardRarity.Status, TargetType.None)
 {
+    public override int MaxUpgradeLevel => 0;
+    public override bool CanBeGeneratedByModifiers => false;
     public override string CustomPortraitPath => "res://FunnyFriends/portraits/stinky-cat.tres";
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.FromCard<MinionStrike>(), HoverTipFactory.FromCard<Begone>()];
+    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Unplayable];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromCard<Joy>()];
+    public override List<(string, string)> Localization => new CardLoc("臭猫",
+        "抽到时，抽[blue]1[/blue]张牌。每当这张牌被[gold]变化[/gold]或[gold]消耗[/gold]时，将[blue]3[/blue]张[gold]喜悦[/gold]加入你的[gold]手牌[/gold]。");
 
-    protected override async Task OnPlay(PlayerChoiceContext context, CardPlay play)
+    protected override void OnUpgrade() { }
+
+    public override async Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw)
     {
-        int bonusDraws = PileType.Exhaust.GetPile(Owner).Cards.Count(c => c is MinionStrike);
-        await CardPileCmd.Draw(context, 1 + bonusDraws, Owner);
+        if (card == this)
+            await CardPileCmd.Draw(choiceContext, 1, Owner);
+    }
 
-        var begones = Owner.PlayerCombatState!.AllCards.OfType<Begone>().ToArray();
-        var toMove = begones.Where(c => c.Pile?.Type != PileType.Hand).ToArray();
-        if (toMove.Length > 0)
-            await CardPileCmd.Add(toMove, PileType.Hand);
-        foreach (var begone in begones)
-            begone.EnergyCost.SetUntilPlayed(0, reduceOnly: true);
+    public override async Task AfterCardExhausted(PlayerChoiceContext choiceContext, CardModel card, bool causedByEthereal)
+    {
+        if (card == this)
+            await GrantThreeJoys(Owner);
+    }
+
+    internal static async Task GrantThreeJoys(Player owner)
+    {
+        if (owner.Creature.CombatState is not { } combat)
+            return;
+        var joys = Enumerable.Range(0, 3).Select(_ => combat.CreateCard<Joy>(owner)).ToArray();
+        await CardPileCmd.AddGeneratedCardsToCombat(joys, PileType.Hand, owner);
+    }
+}
+
+[HarmonyPatch(typeof(CardCmd), nameof(CardCmd.Transform),
+    [typeof(IEnumerable<CardTransformation>), typeof(Rng), typeof(MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle)])]
+internal static class StinkyCatTransformPatch
+{
+    private static void Prefix(ref IEnumerable<CardTransformation> transformations, out List<Player>? __state)
+    {
+        var arr = transformations as CardTransformation[] ?? transformations.ToArray();
+        transformations = arr;
+        List<Player>? owners = null;
+        foreach (var t in arr)
+        {
+            if (t.Original is StinkyCat cat && cat.Pile?.Type.IsCombatPile() == true)
+            {
+                owners ??= [];
+                owners.Add(cat.Owner);
+            }
+        }
+        __state = owners;
+    }
+
+    private static void Postfix(List<Player>? __state, ref Task<IEnumerable<CardPileAddResult>> __result)
+    {
+        if (__state is { Count: > 0 } owners)
+            __result = AddJoysAfterTransform(__result, owners);
+    }
+
+    private static async Task<IEnumerable<CardPileAddResult>> AddJoysAfterTransform(
+        Task<IEnumerable<CardPileAddResult>> transformTask, List<Player> owners)
+    {
+        var results = await transformTask;
+        foreach (var owner in owners)
+            await StinkyCat.GrantThreeJoys(owner);
+        return results;
     }
 }
 
