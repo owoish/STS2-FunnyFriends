@@ -543,9 +543,13 @@ try
     await CardPileCmd.Add(shuffledCat!, PileType.Hand);
     await CardPileCmd.Add(catCombat.CreateCard<StrikeIronclad>(catPlayer), PileType.Draw);
     int handBeforeCatDraw = PileType.Hand.GetPile(catPlayer).Cards.Count;
-    await shuffledCat!.AfterCardDrawn(new ThrowingPlayerChoiceContext(), shuffledCat, fromHandDraw: false);
-    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count == handBeforeCatDraw + 1,
-        "StinkyCat draws 1 card when drawn");
+    Assert(!shuffledCat!.ShouldRetainThisTurn, "StinkyCat does not have Retain before being drawn");
+    await shuffledCat.AfterCardDrawn(new ThrowingPlayerChoiceContext(), shuffledCat, fromHandDraw: false);
+    Assert(PileType.Hand.GetPile(catPlayer).Cards.Count == handBeforeCatDraw + 1
+        && shuffledCat.ShouldRetainThisTurn,
+        "StinkyCat draws 1 card and gains Retain for that turn when drawn");
+    shuffledCat.EndOfTurnCleanup();
+    Assert(!shuffledCat.ShouldRetainThisTurn, "StinkyCat loses single-turn Retain after turn end");
     int joysBeforeExhaust = PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy);
     await shuffledCat.AfterCardExhausted(new ThrowingPlayerChoiceContext(), shuffledCat, causedByEthereal: false);
     Assert(PileType.Hand.GetPile(catPlayer).Cards.Count(c => c is MegaCrit.Sts2.Core.Models.Cards.Joy) == joysBeforeExhaust + 3,

@@ -52,16 +52,20 @@ public sealed class StinkyCat() : CustomCardModel(-1, CardType.Status, CardRarit
     public override bool CanBeGeneratedByModifiers => false;
     public override string CustomPortraitPath => "res://FunnyFriends/portraits/stinky-cat.tres";
     public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Unplayable];
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromCard<Joy>()];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+        [HoverTipFactory.FromKeyword(CardKeyword.Retain), HoverTipFactory.FromCard<Joy>()];
     public override List<(string, string)> Localization => new CardLoc("臭猫",
-        "抽到时，抽[blue]1[/blue]张牌。每当这张牌被[gold]变化[/gold]或[gold]消耗[/gold]时，将[blue]3[/blue]张[gold]喜悦[/gold]加入你的[gold]手牌[/gold]。");
+        "抽到时，抽[blue]1[/blue]张牌并在本回合获得[gold]保留[/gold]。每当这张牌被[gold]变化[/gold]或[gold]消耗[/gold]时，将[blue]3[/blue]张[gold]喜悦[/gold]加入你的[gold]手牌[/gold]。");
 
     protected override void OnUpgrade() { }
 
     public override async Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw)
     {
         if (card == this)
+        {
+            GiveSingleTurnRetain();
             await CardPileCmd.Draw(choiceContext, 1, Owner);
+        }
     }
 
     public override async Task AfterCardExhausted(PlayerChoiceContext choiceContext, CardModel card, bool causedByEthereal)
