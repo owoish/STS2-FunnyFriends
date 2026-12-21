@@ -889,6 +889,46 @@ await CreatureCmd.SetCurrentHp(buffetHost.Creature, 20);
 buffetOptions = ((IReadOnlyList<MegaCrit.Sts2.Core.Events.EventOption>)AccessTools.Method(typeof(FriendshipBuffet), "GenerateInitialOptions").Invoke(buffetEvent, null)!).ToArray();
 Assert(buffetOptions.All(o => !o.IsLocked),
     "FriendshipBuffet unlocks all 4 options when player has enough HP");
+
+// Test StrandedPiggy (Act 1 Underdocks event) and Piggy (Event relic).
+Assert(ModelDb.Relic<Piggy>().Rarity == MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Event
+    && ModelDb.RelicPool<EventRelicPool>().AllRelics.Any(r => r is Piggy)
+    && !ModelDb.RelicPool<SharedRelicPool>().AllRelics.Any(r => r is Piggy),
+    "Piggy is an Event relic in EventRelicPool only");
+var piggyModel = ModelDb.Event<StrandedPiggy>();
+Assert(piggyModel.Acts.Any(a => a.Id == ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Underdocks>().Id),
+    "StrandedPiggy targets Act 1 (Underdocks)");
+var piggyRun = NewRun(1);
+var piggyOwner = piggyRun.Players[0];
+int goldBeforePiggy = piggyOwner.Gold;
+var piggyEvent = (StrandedPiggy)piggyModel.ToMutable();
+await piggyEvent.BeginEvent(piggyOwner, null, isPreFinished: false);
+Assert(piggyEvent.CurrentOptions.Count == 2
+    && piggyEvent.CurrentOptions[0].TextKey == "SAVE"
+    && piggyEvent.CurrentOptions[1].TextKey == "IGNORE",
+    "StrandedPiggy starts with [SAVE, IGNORE]");
+await piggyEvent.CurrentOptions[1].Chosen();
+Assert(piggyOwner.Gold == goldBeforePiggy
+    && piggyEvent.CurrentOptions.Count == 2
+    && piggyEvent.CurrentOptions[0].TextKey == "IGNORE_1"
+    && piggyEvent.CurrentOptions[1].TextKey == "SAVE_1",
+    "StrandedPiggy ignore #1 swaps options to [IGNORE, SAVE] and grants no gold");
+await piggyEvent.CurrentOptions[0].Chosen();
+Assert(piggyEvent.CurrentOptions[0].TextKey == "SAVE_2"
+    && piggyEvent.CurrentOptions[1].TextKey == "IGNORE_2",
+    "StrandedPiggy ignore #2 swaps options to [SAVE, IGNORE]");
+await piggyEvent.CurrentOptions[1].Chosen();
+Assert(piggyEvent.CurrentOptions[0].TextKey == "IGNORE_3"
+    && piggyEvent.CurrentOptions[1].TextKey == "SAVE_3",
+    "StrandedPiggy ignore #3 swaps options to [IGNORE, SAVE]");
+await piggyEvent.CurrentOptions[0].Chosen();
+Assert(piggyEvent.CurrentOptions.Count == 2
+    && piggyEvent.CurrentOptions[0].TextKey == "SAVE_FINAL_A"
+    && piggyEvent.CurrentOptions[1].TextKey == "SAVE_FINAL_B",
+    "StrandedPiggy ignore #4 leaves only two SAVE options");
+await piggyEvent.CurrentOptions[0].Chosen();
+Assert(piggyEvent.IsFinished && piggyOwner.Relics.Any(r => r is Piggy),
+    "StrandedPiggy grants Piggy relic and finishes when rescued");
 await ZealotAndCookingChecks.Run(harness);
 await WaWeiChecks.Run(harness);
 await CoconutChecks.Run(harness);
