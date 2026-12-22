@@ -93,7 +93,8 @@ public sealed class StrandedPiggy : CustomEventModel
 
     private async Task RescuePiggy()
     {
-        StopPiggyMusic();
+        if (Owner is not null && LocalContext.IsMe(Owner))
+            StopPiggyMusic(resumeNativeMusic: true);
         await RelicCmd.Obtain<Piggy>(Owner!);
         SetEventFinished(PageDescription("RESCUED"));
     }
@@ -176,7 +177,8 @@ public sealed class StrandedPiggy : CustomEventModel
 
         try
         {
-            NRunMusicController.Instance?.StopMusic();
+            // Pause Act FMOD music without calling StopMusic() (which unloads Act FMOD banks and crashes on next room transition).
+            PinkPresentation.PauseNativeMusic(NRunMusicController.Instance);
             var bytes = Godot.FileAccess.GetFileAsBytes(PiggyMusicPath);
             if (bytes.Length == 0)
                 return;
@@ -208,7 +210,7 @@ public sealed class StrandedPiggy : CustomEventModel
         }
     }
 
-    private static void StopPiggyMusic()
+    private static void StopPiggyMusic(bool resumeNativeMusic = false)
     {
         if (TestMode.IsOn || NEventRoom.Instance is not { } room)
             return;
@@ -219,5 +221,11 @@ public sealed class StrandedPiggy : CustomEventModel
         audio.Stop();
         room.RemoveChild(audio);
         audio.QueueFree();
+
+        if (resumeNativeMusic && NRunMusicController.Instance is { } music && GodotObject.IsInstanceValid(music))
+        {
+            music.StopCustomMusic();
+            music.UpdateTrack();
+        }
     }
 }

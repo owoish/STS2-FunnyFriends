@@ -119,7 +119,7 @@ public sealed class PigTransformRestSiteOption : CustomRestSiteOption
     internal const string PigIconPath = "res://FunnyFriends/images/piggy.png";
     public override string OptionId => "PIG_TRANSFORM";
     public override string CustomIconPath => PigIconPath;
-    public override IEnumerable<string> AssetPaths => [PigIconPath];
+    public override IEnumerable<string> AssetPaths => NRelicFlashVfx.AssetPaths.Append(PigIconPath);
 
     public PigTransformRestSiteOption(Player owner) : base(owner) { }
 
@@ -158,12 +158,19 @@ public sealed class PigTransformRestSiteOption : CustomRestSiteOption
     {
         if (TestMode.IsOff && NRestSiteRoom.Instance is { } room)
         {
-            var ch = room.Characters.FirstOrDefault(c => c.Player == Owner);
-            var vfx = NRelicFlashVfx.Create(ModelDb.Relic<Piggy>());
-            if (ch != null && vfx != null)
+            try
             {
-                ch.AddChildSafely(vfx);
-                vfx.Position = Vector2.Zero;
+                var ch = room.Characters.FirstOrDefault(c => c.Player == Owner);
+                var vfx = NRelicFlashVfx.Create(ModelDb.Relic<Piggy>());
+                if (ch != null && vfx != null)
+                {
+                    ch.AddChildSafely(vfx);
+                    vfx.Position = Vector2.Zero;
+                }
+            }
+            catch (Exception ex)
+            {
+                Main.Log.Warn($"PigTransform remote VFX failed: {ex.Message}");
             }
         }
         return Task.CompletedTask;
@@ -174,7 +181,7 @@ public sealed class PigSplitRestSiteOption : CustomRestSiteOption
 {
     public override string OptionId => "PIG_SPLIT";
     public override string CustomIconPath => PigTransformRestSiteOption.PigIconPath;
-    public override IEnumerable<string> AssetPaths => [PigTransformRestSiteOption.PigIconPath];
+    public override IEnumerable<string> AssetPaths => NRelicFlashVfx.AssetPaths.Append(PigTransformRestSiteOption.PigIconPath);
 
     public PigSplitRestSiteOption(Player owner) : base(owner) { }
 
@@ -200,12 +207,19 @@ public sealed class PigSplitRestSiteOption : CustomRestSiteOption
     {
         if (TestMode.IsOff && NRestSiteRoom.Instance is { } room)
         {
-            var ch = room.Characters.FirstOrDefault(c => c.Player == Owner);
-            var vfx = NRelicFlashVfx.Create(ModelDb.Relic<Piggy>());
-            if (ch != null && vfx != null)
+            try
             {
-                ch.AddChildSafely(vfx);
-                vfx.Position = Vector2.Zero;
+                var ch = room.Characters.FirstOrDefault(c => c.Player == Owner);
+                var vfx = NRelicFlashVfx.Create(ModelDb.Relic<Piggy>());
+                if (ch != null && vfx != null)
+                {
+                    ch.AddChildSafely(vfx);
+                    vfx.Position = Vector2.Zero;
+                }
+            }
+            catch (Exception ex)
+            {
+                Main.Log.Warn($"PigSplit remote VFX failed: {ex.Message}");
             }
         }
         return Task.CompletedTask;

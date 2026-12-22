@@ -11,10 +11,30 @@ namespace FunnyFriends;
 internal static class PinkPresentation
 {
     internal const string MusicPath = "res://FunnyFriends/pink/pink.ogg";
+    private static readonly System.Reflection.FieldInfo? MusicProxyField =
+        AccessTools.Field(typeof(NRunMusicController), "_proxy");
+    private static readonly System.Reflection.FieldInfo? StopMusicCallbackField =
+        AccessTools.Field(typeof(NRunMusicController), "_stopMusic");
+
+    // Stop only the currently playing FMOD music event without calling NRunMusicController.StopMusic(),
+    // which unloads the Act FMOD banks and clears _currentTrack (causing native FMOD crashes on later UpdateTrack calls).
+    internal static void PauseNativeMusic(NRunMusicController? controller)
+    {
+        if (TestMode.IsOn || controller is null || !GodotObject.IsInstanceValid(controller))
+            return;
+
+        if (MusicProxyField?.GetValue(controller) is GodotObject proxy
+            && GodotObject.IsInstanceValid(proxy)
+            && StopMusicCallbackField?.GetValue(null) is StringName stopMusic)
+        {
+            proxy.Call(stopMusic);
+        }
+    }
+
     internal static void StartMusic(NRunMusicController controller)
     {
         if (TestMode.IsOn) return;
-        controller.StopMusic();
+        PauseNativeMusic(controller);
         StopMusic(controller);
         // Load bytes directly: source .ogg does not need Godot editor import metadata.
         var stream = AudioStreamOggVorbis.LoadFromBuffer(Godot.FileAccess.GetFileAsBytes(MusicPath));
