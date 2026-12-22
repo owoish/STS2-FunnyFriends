@@ -92,7 +92,7 @@ internal static class PigRelicIconScalePatch
 {
     private static void Postfix(NRelic __instance, RelicModel? ____model)
     {
-        if (!__instance.IsNodeReady() || __instance.Icon is null || ____model is null)
+        if (!__instance.IsNodeReady() || ____model is null)
             return;
 
         float scale = 1f;
@@ -104,13 +104,13 @@ internal static class PigRelicIconScalePatch
             scale = pct / 100f;
         }
 
-        __instance.Icon.PivotOffset = __instance.Icon.Size * 0.5f;
-        __instance.Icon.Scale = new Vector2(scale, scale);
-        if (__instance.Outline is not null)
-        {
-            __instance.Outline.PivotOffset = __instance.Outline.Size * 0.5f;
-            __instance.Outline.Scale = new Vector2(scale, scale);
-        }
+        // Scale the NRelic container rather than NRelic.Icon so holder hover/obtain tweens
+        // (which tween Icon.scale to 1.25 / 1.0) compose multiplicatively instead of resetting the size.
+        Vector2 size = __instance.Size;
+        if (size == Vector2.Zero && __instance.Icon is not null)
+            size = __instance.Icon.Size;
+        __instance.PivotOffset = size * 0.5f;
+        __instance.Scale = new Vector2(scale, scale);
     }
 }
 
