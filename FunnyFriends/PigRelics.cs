@@ -12,20 +12,23 @@ namespace FunnyFriends;
 [Pool(typeof(EventRelicPool))]
 public abstract class PigRelic : FriendRelic
 {
-    private float _pigIconScale;
+    private int _pigIconScalePercent;
 
     public override RelicRarity Rarity => RelicRarity.Event;
 
+    // STS2 [SavedProperty] does not support float (System.Single); store percentage 75..125 as int.
     [SavedProperty]
-    public float PigIconScale
+    public int PigIconScalePercent
     {
-        get => _pigIconScale;
+        get => _pigIconScalePercent;
         set
         {
             AssertMutable();
-            _pigIconScale = value;
+            _pigIconScalePercent = value;
         }
     }
+
+    public float PigIconScale => _pigIconScalePercent > 0 ? _pigIconScalePercent / 100f : 1f;
 
     public override Task AfterObtained()
     {
@@ -33,10 +36,10 @@ public abstract class PigRelic : FriendRelic
         return Task.CompletedTask;
     }
 
-    internal void EnsurePigIconScale()
+    internal int ComputePigIconScalePercent()
     {
-        if (!IsMutable || _pigIconScale > 0f || Owner is null)
-            return;
+        if (Owner is null)
+            return 100;
 
         int idx = -1;
         for (int i = 0; i < Owner.Relics.Count; i++)
@@ -53,7 +56,15 @@ public abstract class PigRelic : FriendRelic
             ^ (ulong)(count + 1)
             ^ 0x5049475343414C45UL;
         var rng = new Rng(Owner, Id, salt);
-        _pigIconScale = 0.75f + rng.NextFloat() * 0.50f;
+        return 75 + rng.NextInt(51); // 75..125 -> 0.75x..1.25x
+    }
+
+    internal void EnsurePigIconScale()
+    {
+        if (!IsMutable || _pigIconScalePercent > 0 || Owner is null)
+            return;
+
+        _pigIconScalePercent = ComputePigIconScalePercent();
     }
 
     public override bool TryModifyRestSiteOptions(Player player, ICollection<RestSiteOption> options)
@@ -79,18 +90,18 @@ public abstract class PigRelic : FriendRelic
 [HarmonyPatch(typeof(NRelic), "Reload")]
 internal static class PigRelicIconScalePatch
 {
-    private static void Postfix(NRelic __instance)
+    private static void Postfix(NRelic __instance, RelicModel? ____model)
     {
-        if (!__instance.IsNodeReady() || __instance.Icon is null)
+        if (!__instance.IsNodeReady() || __instance.Icon is null || ____model is null)
             return;
 
         float scale = 1f;
-        if (__instance.Model is PigRelic pig && pig.IsMutable)
+        if (____model is PigRelic pig && pig.IsMutable)
         {
-            if (pig.PigIconScale <= 0f)
-                pig.EnsurePigIconScale();
-            if (pig.PigIconScale > 0f)
-                scale = pig.PigIconScale;
+            int pct = pig.PigIconScalePercent > 0
+                ? pig.PigIconScalePercent
+                : pig.ComputePigIconScalePercent();
+            scale = pct / 100f;
         }
 
         __instance.Icon.PivotOffset = __instance.Icon.Size * 0.5f;
@@ -135,7 +146,9 @@ public sealed class PigTransformRestSiteOption : CustomRestSiteOption
                 candidates = allPigs;
 
             var picked = rng.NextItem(candidates)!;
-            await RelicCmd.Replace(oldPig, picked.ToMutable());
+            var replacement = (PigRelic)picked.ToMutable();
+            await RelicCmd.Replace(oldPig, replacement);
+            replacement.EnsurePigIconScale();
         }
 
         return true;

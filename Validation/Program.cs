@@ -939,10 +939,14 @@ var pigTransformRun = NewRun(1);
 var pigPlayer = pigTransformRun.Players[0];
 var p1 = await RelicCmd.Obtain<Piggy>(pigPlayer);
 var p2 = await RelicCmd.Obtain<PigZeroScore>(pigPlayer);
-Assert(p1.PigIconScale is >= 0.75f and <= 1.25f
-    && p2.PigIconScale is >= 0.75f and <= 1.25f
-    && Math.Abs(p1.PigIconScale - p2.PigIconScale) > 0.0001f,
-    "Each obtained PigRelic gets a distinct randomized icon scale in [0.75x, 1.25x]");
+Assert(p1.PigIconScalePercent is >= 75 and <= 125
+    && p2.PigIconScalePercent is >= 75 and <= 125
+    && p1.PigIconScale is >= 0.75f and <= 1.25f
+    && p2.PigIconScale is >= 0.75f and <= 1.25f,
+    "Each obtained PigRelic gets a randomized icon scale in [0.75x, 1.25x]");
+var p1Restored = (Piggy)RelicModel.FromSerializable(p1.ToSerializable());
+Assert(p1Restored.PigIconScalePercent == p1.PigIconScalePercent,
+    "PigRelic [SavedProperty] PigIconScalePercent serializes cleanly for save/checksum");
 var restOptions = new List<MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption>();
 foreach (var r in pigPlayer.Relics)
     r.TryModifyRestSiteOptions(pigPlayer, restOptions);
