@@ -929,6 +929,46 @@ Assert(piggyEvent.CurrentOptions.Count == 2
 await piggyEvent.CurrentOptions[0].Chosen();
 Assert(piggyEvent.IsFinished && piggyOwner.Relics.Any(r => r is Piggy),
     "StrandedPiggy grants Piggy relic and finishes when rescued");
+
+// Test PigRelic family (Piggy + 20 pighub relics) and Rest Site "Pig Transform..." option.
+var allPigRelics = ModelDb.RelicPool<EventRelicPool>().AllRelics.OfType<PigRelic>().ToList();
+Assert(allPigRelics.Count == 21
+    && ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<PigRelic>().Count() == 0,
+    "All 21 PigRelics (Piggy + 20 variants) are in EventRelicPool only");
+var pigTransformRun = NewRun(1);
+var pigPlayer = pigTransformRun.Players[0];
+var p1 = (PigRelic)ModelDb.Relic<Piggy>().ToMutable();
+var p2 = (PigRelic)ModelDb.Relic<PigZeroScore>().ToMutable();
+pigPlayer.AddRelicInternal(p1);
+pigPlayer.AddRelicInternal(p2);
+var restOptions = new List<MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption>();
+foreach (var r in pigPlayer.Relics)
+    r.TryModifyRestSiteOptions(pigPlayer, restOptions);
+Assert(restOptions.OfType<PigTransformRestSiteOption>().Count() == 1,
+    "Multiple PigRelics add only one PigTransformRestSiteOption at rest sites");
+var beforePigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
+bool transformed = await restOptions.OfType<PigTransformRestSiteOption>().Single().OnSelect();
+var afterPigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
+Assert(transformed && afterPigIds.Length == 2
+    && afterPigIds[0] != beforePigIds[0]
+    && afterPigIds[1] != beforePigIds[1]
+    && afterPigIds[0] != afterPigIds[1],
+    "PigTransformRestSiteOption replaces all owned PigRelics with distinct random PigRelics");
+var plusOnePig = (PigPlusOne)ModelDb.Relic<PigPlusOne>().ToMutable();
+pigPlayer.AddRelicInternal(plusOnePig);
+Assert(plusOnePig.ModifyDamageAdditive(null, 5m, ValueProp.Move, pigPlayer.Creature, null, null) == 1m
+    && plusOnePig.ModifyBlockAdditive(pigPlayer.Creature, 5m, ValueProp.Move, pigTransformRun.CreateCard<DefendIronclad>(pigPlayer), null) == 1m,
+    "PigPlusOne adds +1 attack damage and +1 card block");
+var noAnswerPig = (PigNoAnswer)ModelDb.Relic<PigNoAnswer>().ToMutable();
+pigPlayer.AddRelicInternal(noAnswerPig);
+await noAnswerPig.BeforeCombatStart();
+pigPlayer.ResetCombatState();
+var pigCombat = new CombatState(runState: pigTransformRun) { CurrentSide = CombatSide.Player };
+pigCombat.AddPlayer(pigPlayer);
+var pigEnemy = pigCombat.CreateCreature(ModelDb.Monster<Pink>().ToMutable(), CombatSide.Enemy, null);
+pigCombat.AddCreature(pigEnemy);
+Assert(noAnswerPig.ModifyDamageCap(pigPlayer.Creature, ValueProp.Move, pigEnemy, null, null) == 1m,
+    "PigNoAnswer caps the first enemy attack damage to 1");
 await ZealotAndCookingChecks.Run(harness);
 await WaWeiChecks.Run(harness);
 await CoconutChecks.Run(harness);
