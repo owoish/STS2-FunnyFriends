@@ -946,8 +946,14 @@ foreach (var r in pigPlayer.Relics)
     r.TryModifyRestSiteOptions(pigPlayer, restOptions);
 Assert(restOptions.OfType<PigTransformRestSiteOption>().Count() == 1,
     "Multiple PigRelics add only one PigTransformRestSiteOption at rest sites");
+var iconPathPatch = typeof(BaseLib.Abstracts.CustomRestSiteOption).Assembly
+    .GetType("BaseLib.Abstracts.CustomRestSiteOptionIconPath", throwOnError: true)!;
+harness.CreateClassProcessor(iconPathPatch).Patch();
+var pigOption = restOptions.OfType<PigTransformRestSiteOption>().Single();
+Assert((string)AccessTools.PropertyGetter(typeof(MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption), "IconPath").Invoke(pigOption, null)! == "res://FunnyFriends/images/piggy.png",
+    "PigTransformRestSiteOption resolves IconPath via BaseLib CustomRestSiteOption");
 var beforePigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
-bool transformed = await restOptions.OfType<PigTransformRestSiteOption>().Single().OnSelect();
+bool transformed = await pigOption.OnSelect();
 var afterPigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
 Assert(transformed && afterPigIds.Length == 2
     && afterPigIds[0] != beforePigIds[0]

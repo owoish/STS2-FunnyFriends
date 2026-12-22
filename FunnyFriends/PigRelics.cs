@@ -28,10 +28,11 @@ public abstract class PigRelic : FriendRelic
     }
 }
 
-public sealed class PigTransformRestSiteOption : RestSiteOption
+public sealed class PigTransformRestSiteOption : CustomRestSiteOption
 {
     internal const string PigIconPath = "res://FunnyFriends/images/piggy.png";
     public override string OptionId => "PIG_TRANSFORM";
+    public override string CustomIconPath => PigIconPath;
     public override IEnumerable<string> AssetPaths => [PigIconPath];
 
     public PigTransformRestSiteOption(Player owner) : base(owner) { }
@@ -83,23 +84,6 @@ public sealed class PigTransformRestSiteOption : RestSiteOption
             }
         }
         return Task.CompletedTask;
-    }
-}
-
-[HarmonyPatch(typeof(RestSiteOption), nameof(RestSiteOption.Icon), MethodType.Getter)]
-internal static class PigTransformRestSiteIconPatch
-{
-    private static bool Prefix(RestSiteOption __instance, ref Texture2D __result)
-    {
-        if (__instance is not PigTransformRestSiteOption)
-            return true;
-
-        if (ResourceLoader.Exists(PigTransformRestSiteOption.PigIconPath))
-        {
-            __result = ResourceLoader.Load<Texture2D>(PigTransformRestSiteOption.PigIconPath);
-            return false;
-        }
-        return true;
     }
 }
 

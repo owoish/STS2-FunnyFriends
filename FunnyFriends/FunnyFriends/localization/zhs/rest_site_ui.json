@@ -1,4 +1,5 @@
 {
   "OPTION_PIG_TRANSFORM.name": "猪变化...",
-  "OPTION_PIG_TRANSFORM.description": "将你所有的[gold]猪遗物[/gold]变化为随机的[gold]猪遗物[/gold]。"
+  "OPTION_PIG_TRANSFORM.description": "将你所有的[gold]猪遗物[/gold]变化为随机的[gold]猪遗物[/gold]。",
+  "OPTION_PIG_TRANSFORM.descriptionDisabled": "[red]你当前没有可以变化的猪遗物。[/red]"
 }
