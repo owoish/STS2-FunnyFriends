@@ -1,8 +1,7 @@
 using Godot;
-using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Entities.RestSite;
-using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.RestSite;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
@@ -13,18 +12,94 @@ namespace FunnyFriends;
 [Pool(typeof(EventRelicPool))]
 public abstract class PigRelic : FriendRelic
 {
+    private float _pigIconScale;
+
     public override RelicRarity Rarity => RelicRarity.Event;
+
+    [SavedProperty]
+    public float PigIconScale
+    {
+        get => _pigIconScale;
+        set
+        {
+            AssertMutable();
+            _pigIconScale = value;
+        }
+    }
+
+    public override Task AfterObtained()
+    {
+        EnsurePigIconScale();
+        return Task.CompletedTask;
+    }
+
+    internal void EnsurePigIconScale()
+    {
+        if (!IsMutable || _pigIconScale > 0f || Owner is null)
+            return;
+
+        int idx = -1;
+        for (int i = 0; i < Owner.Relics.Count; i++)
+        {
+            if (ReferenceEquals(Owner.Relics[i], this))
+            {
+                idx = i;
+                break;
+            }
+        }
+        int count = Owner.Relics.Count;
+        ulong salt = ((ulong)Owner.RunState.TotalFloor << 20)
+            ^ ((ulong)(idx + 1) << 10)
+            ^ (ulong)(count + 1)
+            ^ 0x5049475343414C45UL;
+        var rng = new Rng(Owner, Id, salt);
+        _pigIconScale = 0.75f + rng.NextFloat() * 0.50f;
+    }
 
     public override bool TryModifyRestSiteOptions(Player player, ICollection<RestSiteOption> options)
     {
         if (player != Owner)
             return false;
 
-        if (options.OfType<PigTransformRestSiteOption>().Any())
-            return false;
+        bool added = false;
+        if (!options.OfType<PigTransformRestSiteOption>().Any())
+        {
+            options.Add(new PigTransformRestSiteOption(player));
+            added = true;
+        }
+        if (!options.OfType<PigSplitRestSiteOption>().Any())
+        {
+            options.Add(new PigSplitRestSiteOption(player));
+            added = true;
+        }
+        return added;
+    }
+}
 
-        options.Add(new PigTransformRestSiteOption(player));
-        return true;
+[HarmonyPatch(typeof(NRelic), "Reload")]
+internal static class PigRelicIconScalePatch
+{
+    private static void Postfix(NRelic __instance)
+    {
+        if (!__instance.IsNodeReady() || __instance.Icon is null)
+            return;
+
+        float scale = 1f;
+        if (__instance.Model is PigRelic pig && pig.IsMutable)
+        {
+            if (pig.PigIconScale <= 0f)
+                pig.EnsurePigIconScale();
+            if (pig.PigIconScale > 0f)
+                scale = pig.PigIconScale;
+        }
+
+        __instance.Icon.PivotOffset = __instance.Icon.Size * 0.5f;
+        __instance.Icon.Scale = new Vector2(scale, scale);
+        if (__instance.Outline is not null)
+        {
+            __instance.Outline.PivotOffset = __instance.Outline.Size * 0.5f;
+            __instance.Outline.Scale = new Vector2(scale, scale);
+        }
     }
 }
 
@@ -51,22 +126,59 @@ public sealed class PigTransformRestSiteOption : CustomRestSiteOption
             return false;
 
         var rng = new Rng(Owner, ownedPigs[0].Id, (ulong)Owner.RunState.TotalFloor ^ 0x5049475452414E53UL);
-        var chosenIds = new HashSet<ModelId>();
 
         foreach (var oldPig in ownedPigs)
         {
-            var candidates = allPigs
-                .Where(r => r.Id != oldPig.Id && !chosenIds.Contains(r.Id))
-                .ToList();
-            if (candidates.Count == 0)
-                candidates = allPigs.Where(r => r.Id != oldPig.Id).ToList();
+            // Pig relics may duplicate; each pig independently transforms into a random other pig relic.
+            var candidates = allPigs.Where(r => r.Id != oldPig.Id).ToList();
             if (candidates.Count == 0)
                 candidates = allPigs;
 
             var picked = rng.NextItem(candidates)!;
-            chosenIds.Add(picked.Id);
             await RelicCmd.Replace(oldPig, picked.ToMutable());
         }
+
+        return true;
+    }
+
+    public override Task DoRemotePostSelectVfx()
+    {
+        if (TestMode.IsOff && NRestSiteRoom.Instance is { } room)
+        {
+            var ch = room.Characters.FirstOrDefault(c => c.Player == Owner);
+            var vfx = NRelicFlashVfx.Create(ModelDb.Relic<Piggy>());
+            if (ch != null && vfx != null)
+            {
+                ch.AddChildSafely(vfx);
+                vfx.Position = Vector2.Zero;
+            }
+        }
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class PigSplitRestSiteOption : CustomRestSiteOption
+{
+    public override string OptionId => "PIG_SPLIT";
+    public override string CustomIconPath => PigTransformRestSiteOption.PigIconPath;
+    public override IEnumerable<string> AssetPaths => [PigTransformRestSiteOption.PigIconPath];
+
+    public PigSplitRestSiteOption(Player owner) : base(owner) { }
+
+    public override async Task<bool> OnSelect()
+    {
+        if (!Owner.Relics.OfType<PigRelic>().Any())
+            return false;
+
+        int count = 1;
+        if (Owner.Relics.OfType<Pig404>().FirstOrDefault() is { } pig404)
+        {
+            pig404.Flash();
+            count += 1;
+        }
+
+        for (int i = 0; i < count; i++)
+            await RelicCmd.Obtain<Piggy>(Owner);
 
         return true;
     }
@@ -90,51 +202,103 @@ public sealed class PigTransformRestSiteOption : CustomRestSiteOption
 // 1. 0分笨猪
 public sealed class PigZeroScore : PigRelic
 {
+    private bool _triggeredThisTurn;
+
     protected override string Art => "pig_zero_score";
     public override List<(string, string)> Localization => new RelicLoc(
         "0分笨猪",
-        "每当你打出耗能为[blue]0[/blue]的牌时，获得[blue]2[/blue]点[gold]格挡[/gold]；每场战斗第[blue]1[/blue]回合少抽[blue]1[/blue]张牌。可以在休息处进行[gold]猪变化[/gold]。",
+        "每回合首次打出耗能为[blue]0[/blue]的牌时，获得[blue]4[/blue]点[gold]格挡[/gold]。",
         "卷子全红，脑袋空空。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
 
-    public override decimal ModifyHandDraw(Player player, decimal count)
-        => player == Owner && player.PlayerCombatState?.TurnNumber == 1 ? Math.Max(0m, count - 1m) : count;
+    public override Task BeforeCombatStart()
+    {
+        _triggeredThisTurn = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    {
+        if (side == Owner.Creature.Side && participants.Contains(Owner.Creature))
+        {
+            _triggeredThisTurn = false;
+            Status = RelicStatus.Active;
+        }
+        return Task.CompletedTask;
+    }
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner != Owner || cardPlay.Resources.EnergyValue != 0)
+        if (_triggeredThisTurn || cardPlay.Card.Owner != Owner || cardPlay.Resources.EnergyValue != 0)
             return;
 
+        _triggeredThisTurn = true;
+        Status = RelicStatus.Normal;
         Flash();
-        await CreatureCmd.GainBlock(Owner.Creature, 2m, ValueProp.Unpowered, null);
+        await CreatureCmd.GainBlock(Owner.Creature, 4m, ValueProp.Unpowered, null);
+    }
+
+    public override Task AfterCombatEnd(CombatRoom _)
+    {
+        _triggeredThisTurn = false;
+        Status = RelicStatus.Normal;
+        return Task.CompletedTask;
     }
 }
 
 // 2. 叉烧…
 public sealed class PigCharSiu : PigRelic
 {
+    private int _hpLostThisCombat;
+
     protected override string Art => "pig_char_siu";
+    public override bool ShowCounter => CombatManager.Instance.IsInProgress;
+    public override int DisplayAmount => _hpLostThisCombat;
     public override List<(string, string)> Localization => new RelicLoc(
         "叉烧…",
-        "每场战斗第[blue]1[/blue]回合开始时失去[blue]2[/blue]点生命；每场战斗胜利后恢复[blue]8[/blue]点生命。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗结束后，如果你这场战斗失去的生命值超过[blue]20[/blue]点，回复[blue]5[/blue]点生命值。",
         "蜜汁焦香，令人落泪。");
 
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
+    public override Task BeforeCombatStart()
     {
-        if (player != Owner || player.PlayerCombatState?.TurnNumber != 1)
-            return;
+        _hpLostThisCombat = 0;
+        Status = RelicStatus.Normal;
+        InvokeDisplayAmountChanged();
+        return Task.CompletedTask;
+    }
 
-        Flash();
-        await CreatureCmd.Damage(context, Owner.Creature, 2m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+    public override Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource)
+    {
+        if (!CombatManager.Instance.IsInProgress || target != Owner.Creature || result.UnblockedDamage <= 0)
+            return Task.CompletedTask;
+
+        _hpLostThisCombat += result.UnblockedDamage;
+        if (_hpLostThisCombat > 20)
+            Status = RelicStatus.Active;
+        InvokeDisplayAmountChanged();
+        return Task.CompletedTask;
     }
 
     public override async Task AfterCombatVictory(CombatRoom room)
     {
-        if (Owner.Creature.IsDead)
-            return;
+        bool shouldHeal = _hpLostThisCombat > 20 && !Owner.Creature.IsDead;
+        _hpLostThisCombat = 0;
+        Status = RelicStatus.Normal;
+        InvokeDisplayAmountChanged();
+        if (shouldHeal)
+        {
+            Flash();
+            await CreatureCmd.Heal(Owner.Creature, 5m);
+        }
+    }
 
-        Flash();
-        await CreatureCmd.Heal(Owner.Creature, 8m);
+    public override Task AfterCombatEnd(CombatRoom _)
+    {
+        _hpLostThisCombat = 0;
+        Status = RelicStatus.Normal;
+        InvokeDisplayAmountChanged();
+        return Task.CompletedTask;
     }
 }
 
@@ -144,7 +308,7 @@ public sealed class PigFactory : PigRelic
     protected override string Art => "pig_factory";
     public override List<(string, string)> Localization => new RelicLoc(
         "移动猪厂",
-        "每[blue]3[/blue]个自己的回合开始时，将[blue]1[/blue]张随机攻击牌加入手牌，其本回合耗能变为[blue]0[/blue]。可以在休息处进行[gold]猪变化[/gold]。",
+        "每[blue]3[/blue]个自己的回合开始时，将[blue]1[/blue]张随机攻击牌加入手牌，其本回合耗能变为[blue]0[/blue]。",
         "全自动流水线，包您满意。");
 
     public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
@@ -173,7 +337,7 @@ public sealed class PigSpider : PigRelic
     protected override string Art => "pig_spider";
     public override List<(string, string)> Localization => new RelicLoc(
         "织猪侠",
-        "战斗开始时，给予所有敌人[blue]2[/blue]层[gold]虚弱[/gold]和[blue]2[/blue]层[gold]易伤[/gold]，但你也获得[blue]1[/blue]层[gold]虚弱[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗开始时，给予所有敌人[blue]2[/blue]层[gold]虚弱[/gold]和[blue]2[/blue]层[gold]易伤[/gold]，但你也获得[blue]1[/blue]层[gold]虚弱[/gold]。",
         "能力越大，猪瘾越大。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromPower<WeakPower>(), HoverTipFactory.FromPower<VulnerablePower>()];
@@ -202,7 +366,7 @@ public sealed class PigTwitch : PigRelic
     protected override string Art => "pig_twitch";
     public override List<(string, string)> Localization => new RelicLoc(
         "抽搐猪",
-        "每当你抽牌时，有[blue]15%[/blue]概率额外抽[blue]1[/blue]张牌，每回合最多触发[blue]3[/blue]次。可以在休息处进行[gold]猪变化[/gold]。",
+        "在你的回合内抽牌时，有[blue]15%[/blue]概率额外抽[blue]1[/blue]张牌，每回合最多触发[blue]3[/blue]次。",
         "抖得停不下来了！");
 
     public override Task BeforeCombatStart()
@@ -221,7 +385,8 @@ public sealed class PigTwitch : PigRelic
 
     public override async Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw)
     {
-        if (card.Owner != Owner || _procsThisTurn >= 3)
+        // Match SpeedsterPower: only trigger on in-turn draws (excluding start-of-turn hand draw).
+        if (fromHandDraw || card.Owner != Owner || Owner.Creature.CombatState?.CurrentSide != Owner.Creature.Side || _procsThisTurn >= 3)
             return;
 
         var rng = new Rng(Owner, Id, ((ulong)Owner.RunState.TotalFloor << 16) ^ (ulong)(++_drawRolls));
@@ -244,7 +409,7 @@ public sealed class PigCirno : PigRelic
     public override int DisplayAmount => _cardsPlayedThisTurn;
     public override List<(string, string)> Localization => new RelicLoc(
         "⑨猪猪",
-        "每当你在一回合内恰好打出第[blue]9[/blue]张牌时，对所有敌人造成[blue]29[/blue]点伤害并获得[blue]9[/blue]点[gold]格挡[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "每当你在一回合内恰好打出第[blue]9[/blue]张牌时，对所有敌人造成[blue]29[/blue]点伤害并获得[blue]9[/blue]点[gold]格挡[/gold]。",
         "老子最强！（指算数）");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
 
@@ -296,7 +461,7 @@ public sealed class PigBigStomach : PigRelic
     protected override string Art => "pig_big_stomach";
     public override List<(string, string)> Localization => new RelicLoc(
         "大胃袋",
-        "每当你使用药水时，恢复[blue]10[/blue]点生命，若在战斗中则额外抽[blue]2[/blue]张牌。可以在休息处进行[gold]猪变化[/gold]。",
+        "使用药水时，为你回复[blue]4[/blue]点生命值。",
         "炫完这瓶还有下一瓶。");
 
     public override async Task AfterPotionUsed(PotionModel potion, Creature? target)
@@ -305,9 +470,7 @@ public sealed class PigBigStomach : PigRelic
             return;
 
         Flash();
-        await CreatureCmd.Heal(Owner.Creature, 10m);
-        if (CombatManager.Instance.IsInProgress)
-            await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 2, Owner);
+        await CreatureCmd.Heal(Owner.Creature, 4m);
     }
 }
 
@@ -317,7 +480,7 @@ public sealed class PigFreeload : PigRelic
     protected override string Art => "pig_freeload";
     public override List<(string, string)> Localization => new RelicLoc(
         "你这吃白饭的猪",
-        "你的回合开始时获得[blue]1[/blue]点[gold]能量[/gold]；回合结束时若仍有未用完的[gold]能量[/gold]，失去[blue]3[/blue]点生命。可以在休息处进行[gold]猪变化[/gold]。",
+        "你的回合开始时获得[blue]1[/blue]点[gold]能量[/gold]；回合结束时若仍有未用完的[gold]能量[/gold]，失去[blue]5[/blue]点生命。",
         "不吃完饭碗里的能量就挨揍。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Energy)];
 
@@ -338,7 +501,7 @@ public sealed class PigFreeload : PigRelic
         if ((Owner.PlayerCombatState?.Energy ?? 0) > 0)
         {
             Flash();
-            await CreatureCmd.Damage(choiceContext, Owner.Creature, 3m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+            await CreatureCmd.Damage(choiceContext, Owner.Creature, 5m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         }
     }
 }
@@ -346,56 +509,11 @@ public sealed class PigFreeload : PigRelic
 // 9. 挡路猪
 public sealed class PigBlocker : PigRelic
 {
-    private bool _playedAttackThisTurn;
-
     protected override string Art => "pig_blocker";
     public override List<(string, string)> Localization => new RelicLoc(
         "挡路猪",
-        "回合结束时，若你本回合未打出任何攻击牌，获得[blue]14[/blue]点[gold]格挡[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "哼哼！",
         "往过道中间一躺，谁也别想过。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
-
-    public override Task BeforeCombatStart()
-    {
-        _playedAttackThisTurn = false;
-        return Task.CompletedTask;
-    }
-
-    public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
-    {
-        if (side == Owner.Creature.Side && participants.Contains(Owner.Creature))
-        {
-            _playedAttackThisTurn = false;
-            Status = RelicStatus.Active;
-        }
-        return Task.CompletedTask;
-    }
-
-    public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
-    {
-        if (cardPlay.Card.Owner == Owner && cardPlay.Card.Type == CardType.Attack)
-        {
-            _playedAttackThisTurn = true;
-            Status = RelicStatus.Normal;
-        }
-        return Task.CompletedTask;
-    }
-
-    public override async Task BeforeSideTurnEnd(PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)
-    {
-        if (side != Owner.Creature.Side || !participants.Contains(Owner.Creature) || _playedAttackThisTurn)
-            return;
-
-        Flash();
-        await CreatureCmd.GainBlock(Owner.Creature, 14m, ValueProp.Unpowered, null);
-    }
-
-    public override Task AfterCombatEnd(CombatRoom _)
-    {
-        _playedAttackThisTurn = false;
-        Status = RelicStatus.Normal;
-        return Task.CompletedTask;
-    }
 }
 
 // 10. 苯猪
@@ -404,7 +522,7 @@ public sealed class PigBenzene : PigRelic
     protected override string Art => "pig_benzene";
     public override List<(string, string)> Localization => new RelicLoc(
         "苯猪",
-        "战斗开始时，给予所有敌人[blue]6[/blue]层[gold]中毒[/gold]，同时给予自己[blue]1[/blue]层[gold]中毒[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗开始时，给予所有敌人[blue]6[/blue]层[gold]中毒[/gold]，同时给予自己[blue]1[/blue]层[gold]中毒[/gold]。",
         "六元环芳香烃，闻起来有点上头。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<PoisonPower>()];
 
@@ -423,44 +541,23 @@ public sealed class PigBenzene : PigRelic
 // 11. 不接电话猪
 public sealed class PigNoAnswer : PigRelic
 {
-    private bool _usedThisCombat;
-
     protected override string Art => "pig_no_answer";
     public override List<(string, string)> Localization => new RelicLoc(
         "不接电话猪",
-        "每场战斗中，你受到的第[blue]1[/blue]次来自敌人的攻击伤害降低至[blue]1[/blue]。可以在休息处进行[gold]猪变化[/gold]。",
+        "回合开始的抽牌结束后，如果你的[gold]手牌[/gold]中只有单一类型的牌，则再抽[blue]2[/blue]张牌。",
         "您拨打的猪猪已关机。");
 
-    public override Task BeforeCombatStart()
+    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
     {
-        _usedThisCombat = false;
-        Status = RelicStatus.Active;
-        return Task.CompletedTask;
-    }
+        if (player != Owner)
+            return;
 
-    public override decimal ModifyDamageCap(Creature? target, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
-    {
-        if (!_usedThisCombat && target == Owner.Creature && dealer is not null && dealer.IsEnemy && props.IsPoweredAttack())
-            return 1m;
-        return decimal.MaxValue;
-    }
-
-    public override Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource)
-    {
-        if (!_usedThisCombat && target == Owner.Creature && dealer is not null && dealer.IsEnemy && props.IsPoweredAttack() && result.TotalDamage > 0)
+        var hand = PileType.Hand.GetPile(Owner).Cards;
+        if (hand.Count > 0 && hand.Select(c => c.Type).Distinct().Count() == 1)
         {
-            _usedThisCombat = true;
-            Status = RelicStatus.Normal;
             Flash();
+            await CardPileCmd.Draw(context, 2, Owner);
         }
-        return Task.CompletedTask;
-    }
-
-    public override Task AfterCombatEnd(CombatRoom _)
-    {
-        _usedThisCombat = false;
-        Status = RelicStatus.Normal;
-        return Task.CompletedTask;
     }
 }
 
@@ -470,26 +567,9 @@ public sealed class Pig404 : PigRelic
     protected override string Art => "pig_404";
     public override List<(string, string)> Localization => new RelicLoc(
         "404猪",
-        "每场战斗第[blue]4[/blue]回合开始时，所有敌人失去[blue]40[/blue]点生命；其他回合你的攻击伤害降低[blue]1[/blue]。可以在休息处进行[gold]猪变化[/gold]。",
-        "Not Found，但伤害到了。");
-
-    public override decimal ModifyDamageAdditive(Creature? target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
-    {
-        if (dealer == Owner.Creature && props.IsPoweredAttack() && Owner.PlayerCombatState?.TurnNumber != 4)
-            return -1m;
-        return 0m;
-    }
-
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
-    {
-        if (player != Owner || player.PlayerCombatState?.TurnNumber != 4)
-            return;
-
-        Flash();
-        var enemies = Owner.Creature.CombatState!.HittableEnemies.ToList();
-        if (enemies.Count > 0)
-            await CreatureCmd.Damage(context, enemies, 40m, ValueProp.Unblockable | ValueProp.Unpowered, Owner.Creature);
-    }
+        "进行[gold]猪分裂[/gold]时，多获得[blue]1[/blue]头[gold]猪猪[/gold]（重复拥有只生效一次）。",
+        "404：单头猪未找到，已自动补发一头。");
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [ModelDb.Relic<Piggy>().HoverTip];
 }
 
 // 13. +1猪
@@ -498,16 +578,10 @@ public sealed class PigPlusOne : PigRelic
     protected override string Art => "pig_plus_one";
     public override List<(string, string)> Localization => new RelicLoc(
         "+1猪",
-        "你的攻击伤害[blue]+1[/blue]，从卡牌获得的[gold]格挡[/gold][blue]+1[/blue]；第[blue]1[/blue]回合开始时获得[blue]1[/blue]点[gold]能量[/gold]并抽[blue]1[/blue]张牌。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗开始时，获得[blue]1[/blue]点[gold]力量[/gold]、[blue]1[/blue]点[gold]敏捷[/gold]、[blue]1[/blue]点[gold]能量[/gold]并抽[blue]1[/blue]张牌。",
         "+1，复读机启动。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.Static(StaticHoverTip.Block), HoverTipFactory.Static(StaticHoverTip.Energy)];
-
-    public override decimal ModifyDamageAdditive(Creature? target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
-        => dealer == Owner.Creature && props.IsPoweredAttack() ? 1m : 0m;
-
-    public override decimal ModifyBlockAdditive(Creature target, decimal block, ValueProp props, CardModel? cardSource, CardPlay? cardPlay)
-        => target == Owner.Creature && cardSource is not null ? 1m : 0m;
+        [HoverTipFactory.FromPower<StrengthPower>(), HoverTipFactory.FromPower<DexterityPower>(), HoverTipFactory.Static(StaticHoverTip.Energy)];
 
     public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
     {
@@ -515,6 +589,8 @@ public sealed class PigPlusOne : PigRelic
             return;
 
         Flash();
+        await PowerCmd.Apply<StrengthPower>(context, Owner.Creature, 1m, Owner.Creature, null);
+        await PowerCmd.Apply<DexterityPower>(context, Owner.Creature, 1m, Owner.Creature, null);
         await PlayerCmd.GainEnergy(1m, Owner);
         await CardPileCmd.Draw(context, 1, Owner);
     }
@@ -526,20 +602,22 @@ public sealed class Pig500Ton : PigRelic
     protected override string Art => "pig_500ton";
     public override List<(string, string)> Localization => new RelicLoc(
         "500吨小猪对地冲击",
-        "战斗开始时，对所有敌人造成[blue]25[/blue]点无视[gold]格挡[/gold]的伤害，但第[blue]1[/blue]回合开始时失去[blue]1[/blue]点[gold]能量[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗开始时，对所有敌人造成[blue]3[/blue]点伤害。你每拥有一只[gold]猪遗物[/gold]，就额外造成[blue]3[/blue]点伤害。",
         "空投重磅猪猪，请勿站在落点下方。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Energy)];
 
     public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
     {
         if (player != Owner || player.PlayerCombatState?.TurnNumber != 1)
             return;
 
-        Flash();
+        int pigCount = Owner.Relics.OfType<PigRelic>().Count();
+        decimal totalDamage = 3m + 3m * pigCount;
         var enemies = Owner.Creature.CombatState!.HittableEnemies.ToList();
         if (enemies.Count > 0)
-            await CreatureCmd.Damage(context, enemies, 25m, ValueProp.Unblockable | ValueProp.Unpowered, Owner.Creature);
-        await PlayerCmd.LoseEnergy(1m, Owner);
+        {
+            Flash();
+            await CreatureCmd.Damage(context, enemies, totalDamage, ValueProp.Unpowered, Owner.Creature);
+        }
     }
 }
 
@@ -554,7 +632,7 @@ public sealed class PigSuperSaiyan : PigRelic
     public override int DisplayAmount => Math.Max(0, 15 - _hpLostThisCombat);
     public override List<(string, string)> Localization => new RelicLoc(
         "超级赛亚猪",
-        "每场战斗累计失去至少[blue]15[/blue]点生命后，获得[blue]4[/blue]点[gold]力量[/gold]与[blue]2[/blue]点[gold]敏捷[/gold]。每场战斗限一次。可以在休息处进行[gold]猪变化[/gold]。",
+        "每场战斗累计失去至少[blue]15[/blue]点生命后，获得[blue]2[/blue]点[gold]力量[/gold]与[blue]1[/blue]点[gold]敏捷[/gold]。每场战斗限一次。",
         "我生气了！！哼啊啊啊啊——");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromPower<StrengthPower>(), HoverTipFactory.FromPower<DexterityPower>()];
@@ -580,8 +658,8 @@ public sealed class PigSuperSaiyan : PigRelic
             _transformed = true;
             Status = RelicStatus.Active;
             Flash();
-            await PowerCmd.Apply<StrengthPower>(choiceContext, Owner.Creature, 4m, Owner.Creature, null);
-            await PowerCmd.Apply<DexterityPower>(choiceContext, Owner.Creature, 2m, Owner.Creature, null);
+            await PowerCmd.Apply<StrengthPower>(choiceContext, Owner.Creature, 2m, Owner.Creature, null);
+            await PowerCmd.Apply<DexterityPower>(choiceContext, Owner.Creature, 1m, Owner.Creature, null);
         }
     }
 
@@ -601,7 +679,7 @@ public sealed class PigBombProof : PigRelic
     protected override string Art => "pig_bomb_proof";
     public override List<(string, string)> Localization => new RelicLoc(
         "防爆猪",
-        "每当你单次受到至少[blue]15[/blue]点未被格挡的伤害时，获得[blue]15[/blue]点[gold]格挡[/gold]并给予攻击者[blue]2[/blue]层[gold]易伤[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "每当你单次受到至少[blue]15[/blue]点未被格挡的伤害时，获得[blue]15[/blue]点[gold]格挡[/gold]并给予攻击者[blue]2[/blue]层[gold]易伤[/gold]。",
         "全套防爆服已穿戴完毕。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.Static(StaticHoverTip.Block), HoverTipFactory.FromPower<VulnerablePower>()];
@@ -624,92 +702,139 @@ public sealed class PigStayUpLate : PigRelic
     protected override string Art => "pig_stay_up_late";
     public override List<(string, string)> Localization => new RelicLoc(
         "猪熬夜",
-        "战斗第[blue]1[/blue]回合开始时获得[blue]2[/blue]点[gold]力量[/gold]和[blue]2[/blue]点[gold]能量[/gold]；从第[blue]4[/blue]回合起每回合开始失去[blue]3[/blue]点生命。可以在休息处进行[gold]猪变化[/gold]。",
+        "从第[blue]3[/blue]回合开始，每回合开始时失去[blue]2[/blue]点生命并获得[blue]1[/blue]点[gold]能量[/gold]。",
         "再打一把就睡，真的。");
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.FromPower<StrengthPower>(), HoverTipFactory.Static(StaticHoverTip.Energy)];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Energy)];
 
     public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
     {
-        if (player != Owner || player.PlayerCombatState is not { } pcs)
+        if (player != Owner || player.PlayerCombatState is not { } pcs || pcs.TurnNumber < 3)
             return;
 
-        if (pcs.TurnNumber == 1)
-        {
-            Flash();
-            await PowerCmd.Apply<StrengthPower>(context, Owner.Creature, 2m, Owner.Creature, null);
-            await PlayerCmd.GainEnergy(2m, Owner);
-        }
-        else if (pcs.TurnNumber >= 4)
-        {
-            Flash();
-            await CreatureCmd.Damage(context, Owner.Creature, 3m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
-        }
+        Flash();
+        await CreatureCmd.Damage(context, Owner.Creature, 2m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+        if (!Owner.Creature.IsDead)
+            await PlayerCmd.GainEnergy(1m, Owner);
     }
 }
 
 // 18. 幽灵猪
 public sealed class PigGhost : PigRelic
 {
+    public const int TriggerTurns = 8;
+    private int _turnsSeen;
+
     protected override string Art => "pig_ghost";
+    public override bool ShowCounter => true;
+    public override int DisplayAmount => TurnsSeen;
     public override List<(string, string)> Localization => new RelicLoc(
         "幽灵猪",
-        "每场战斗第[blue]2[/blue]回合开始时，获得[blue]1[/blue]层[gold]无实体[/gold]。可以在休息处进行[gold]猪变化[/gold]。",
+        "每[blue]8[/blue]回合，获得[blue]1[/blue]层[gold]无实体[/gold]。",
         "飘在半空中的透明哼哼声。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<IntangiblePower>()];
 
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
+    [SavedProperty]
+    public int TurnsSeen
     {
-        if (player != Owner || player.PlayerCombatState?.TurnNumber != 2)
-            return;
+        get => _turnsSeen;
+        set
+        {
+            AssertMutable();
+            _turnsSeen = value;
+            UpdateDisplay();
+        }
+    }
 
-        Flash();
-        await PowerCmd.Apply<IntangiblePower>(context, Owner.Creature, 1m, Owner.Creature, null);
+    public override Task BeforeSideTurnStart(PlayerChoiceContext choiceContext, CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    {
+        if (side == Owner.Creature.Side && participants.Contains(Owner.Creature))
+            TurnsSeen = (TurnsSeen + 1) % TriggerTurns;
+        return Task.CompletedTask;
+    }
+
+    public override async Task AfterPlayerTurnStartEarly(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player == Owner && TurnsSeen == 0)
+        {
+            Flash();
+            await PowerCmd.Apply<IntangiblePower>(choiceContext, Owner.Creature, 1m, Owner.Creature, null);
+        }
+    }
+
+    public override Task AfterCombatEnd(CombatRoom _)
+    {
+        UpdateDisplay();
+        return Task.CompletedTask;
+    }
+
+    private void UpdateDisplay()
+    {
+        Status = (CombatManager.Instance.IsInProgress && TurnsSeen == TriggerTurns - 1)
+            ? RelicStatus.Active
+            : RelicStatus.Normal;
+        InvokeDisplayAmountChanged();
     }
 }
 
 // 19. 龟猪
 public sealed class PigTurtle : PigRelic
 {
-    private int _carriedBlock;
+    private bool _triggeredThisCombat;
+    private bool _retainNextTurnBlock;
 
     protected override string Art => "pig_turtle";
     public override List<(string, string)> Localization => new RelicLoc(
         "龟猪",
-        "若你的[gold]格挡[/gold]在回合开始时被清空，改为保留其一半（向下取整）。可以在休息处进行[gold]猪变化[/gold]。",
+        "战斗中首次失去生命值时，获得[blue]15[/blue]点[gold]格挡[/gold]，且你的[gold]格挡[/gold]不会在下回合开始前被移除。",
         "缩进壳里，稳如老猪。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
 
     public override Task BeforeCombatStart()
     {
-        _carriedBlock = 0;
+        _triggeredThisCombat = false;
+        _retainNextTurnBlock = false;
+        Status = RelicStatus.Active;
         return Task.CompletedTask;
     }
 
-    public override Task BeforeSideTurnStart(PlayerChoiceContext choiceContext, CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    public override async Task AfterDamageReceived(PlayerChoiceContext choiceContext, Creature target, DamageResult result, ValueProp props, Creature? dealer, CardModel? cardSource)
     {
-        if (side == Owner.Creature.Side && participants.Contains(Owner.Creature))
-            _carriedBlock = Owner.Creature.Block / 2;
-        return Task.CompletedTask;
-    }
-
-    public override async Task AfterPlayerTurnStart(PlayerChoiceContext context, Player player)
-    {
-        if (player != Owner)
+        if (_triggeredThisCombat || !CombatManager.Instance.IsInProgress || target != Owner.Creature || result.UnblockedDamage <= 0)
             return;
 
-        int restore = _carriedBlock;
-        _carriedBlock = 0;
-        if (restore > 0 && Owner.Creature.Block < restore)
-        {
+        _triggeredThisCombat = true;
+        _retainNextTurnBlock = true;
+        Status = RelicStatus.Normal;
+        Flash();
+        await CreatureCmd.GainBlock(Owner.Creature, 15m, ValueProp.Unpowered, null);
+    }
+
+    public override bool ShouldClearBlock(Creature creature)
+    {
+        if (creature == Owner.Creature && _retainNextTurnBlock)
+            return false;
+        return true;
+    }
+
+    public override Task AfterPreventingBlockClear(AbstractModel preventer, Creature creature)
+    {
+        if (preventer == this && creature == Owner.Creature)
             Flash();
-            await CreatureCmd.GainBlock(Owner.Creature, restore - Owner.Creature.Block, ValueProp.Unpowered, null);
-        }
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+    {
+        if (side == Owner.Creature.Side && participants.Contains(Owner.Creature))
+            _retainNextTurnBlock = false;
+        return Task.CompletedTask;
     }
 
     public override Task AfterCombatEnd(CombatRoom _)
     {
-        _carriedBlock = 0;
+        _triggeredThisCombat = false;
+        _retainNextTurnBlock = false;
+        Status = RelicStatus.Normal;
         return Task.CompletedTask;
     }
 }
@@ -720,7 +845,7 @@ public sealed class PigRound : PigRelic
     protected override string Art => "pig_round";
     public override List<(string, string)> Localization => new RelicLoc(
         "猪变圆",
-        "你的牌组中每有[blue]5[/blue]张牌，战斗开始时获得[blue]3[/blue]点[gold]格挡[/gold]和[blue]1[/blue]点[gold]敏捷[/gold]（敏捷上限[blue]3[/blue]点）。可以在休息处进行[gold]猪变化[/gold]。",
+        "你的牌组中每有[blue]15[/blue]张牌，战斗开始时获得[blue]3[/blue]点[gold]格挡[/gold]和[blue]1[/blue]点[gold]敏捷[/gold]（敏捷上限[blue]3[/blue]点）。",
         "球体是自然界最稳定的形状。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.Static(StaticHoverTip.Block), HoverTipFactory.FromPower<DexterityPower>()];
@@ -730,7 +855,7 @@ public sealed class PigRound : PigRelic
         if (player != Owner || player.PlayerCombatState?.TurnNumber != 1)
             return;
 
-        int stacks = Owner.Deck.Cards.Count / 5;
+        int stacks = Owner.Deck.Cards.Count / 15;
         if (stacks <= 0)
             return;
 

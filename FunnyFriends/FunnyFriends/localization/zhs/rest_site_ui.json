@@ -1,5 +1,8 @@
 {
   "OPTION_PIG_TRANSFORM.name": "猪变化...",
   "OPTION_PIG_TRANSFORM.description": "将你所有的[gold]猪遗物[/gold]变化为随机的[gold]猪遗物[/gold]。",
-  "OPTION_PIG_TRANSFORM.descriptionDisabled": "[red]你当前没有可以变化的猪遗物。[/red]"
+  "OPTION_PIG_TRANSFORM.descriptionDisabled": "[red]你当前没有可以变化的猪遗物。[/red]",
+  "OPTION_PIG_SPLIT.name": "猪分裂...",
+  "OPTION_PIG_SPLIT.description": "获得一个[gold]猪猪[/gold]。\n（冷知识：猪是出芽生殖的。）",
+  "OPTION_PIG_SPLIT.descriptionDisabled": "[red]你当前没有可以分裂的猪遗物。[/red]"
 }

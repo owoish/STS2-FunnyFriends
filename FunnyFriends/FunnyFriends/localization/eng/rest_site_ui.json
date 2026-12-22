@@ -1,5 +1,8 @@
 {
   "OPTION_PIG_TRANSFORM.name": "Pig Transform...",
   "OPTION_PIG_TRANSFORM.description": "Transform all your [gold]Pig Relics[/gold] into random [gold]Pig Relics[/gold].",
-  "OPTION_PIG_TRANSFORM.descriptionDisabled": "[red]You have no Pig Relics to transform.[/red]"
+  "OPTION_PIG_TRANSFORM.descriptionDisabled": "[red]You have no Pig Relics to transform.[/red]",
+  "OPTION_PIG_SPLIT.name": "Pig Split...",
+  "OPTION_PIG_SPLIT.description": "Obtain a [gold]Piggy[/gold].\n(Fun fact: pigs reproduce by budding.)",
+  "OPTION_PIG_SPLIT.descriptionDisabled": "[red]You have no Pig Relics to split.[/red]"
 }

@@ -18,7 +18,7 @@ public sealed class Piggy : PigRelic
     protected override string Art => "piggy";
     public override List<(string, string)> Localization => new RelicLoc(
         "猪猪",
-        "哼哼！可以在休息处进行[gold]猪变化[/gold]。",
+        "哼哼！",
         "它用充满着爱意的忠诚之心蹭了蹭你。");
 }
 

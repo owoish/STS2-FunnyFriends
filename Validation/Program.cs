@@ -930,51 +930,100 @@ await piggyEvent.CurrentOptions[0].Chosen();
 Assert(piggyEvent.IsFinished && piggyOwner.Relics.Any(r => r is Piggy),
     "StrandedPiggy grants Piggy relic and finishes when rescued");
 
-// Test PigRelic family (Piggy + 20 pighub relics) and Rest Site "Pig Transform..." option.
+// Test PigRelic family (Piggy + 20 pighub relics), Rest Site "Pig Transform..." & "Pig Split...", and icon scaling.
 var allPigRelics = ModelDb.RelicPool<EventRelicPool>().AllRelics.OfType<PigRelic>().ToList();
 Assert(allPigRelics.Count == 21
     && ModelDb.RelicPool<SharedRelicPool>().AllRelics.OfType<PigRelic>().Count() == 0,
     "All 21 PigRelics (Piggy + 20 variants) are in EventRelicPool only");
 var pigTransformRun = NewRun(1);
 var pigPlayer = pigTransformRun.Players[0];
-var p1 = (PigRelic)ModelDb.Relic<Piggy>().ToMutable();
-var p2 = (PigRelic)ModelDb.Relic<PigZeroScore>().ToMutable();
-pigPlayer.AddRelicInternal(p1);
-pigPlayer.AddRelicInternal(p2);
+var p1 = await RelicCmd.Obtain<Piggy>(pigPlayer);
+var p2 = await RelicCmd.Obtain<PigZeroScore>(pigPlayer);
+Assert(p1.PigIconScale is >= 0.75f and <= 1.25f
+    && p2.PigIconScale is >= 0.75f and <= 1.25f
+    && Math.Abs(p1.PigIconScale - p2.PigIconScale) > 0.0001f,
+    "Each obtained PigRelic gets a distinct randomized icon scale in [0.75x, 1.25x]");
 var restOptions = new List<MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption>();
 foreach (var r in pigPlayer.Relics)
     r.TryModifyRestSiteOptions(pigPlayer, restOptions);
-Assert(restOptions.OfType<PigTransformRestSiteOption>().Count() == 1,
-    "Multiple PigRelics add only one PigTransformRestSiteOption at rest sites");
+Assert(restOptions.OfType<PigTransformRestSiteOption>().Count() == 1
+    && restOptions.OfType<PigSplitRestSiteOption>().Count() == 1,
+    "Multiple PigRelics add one PigTransformRestSiteOption and one PigSplitRestSiteOption at rest sites");
 var iconPathPatch = typeof(BaseLib.Abstracts.CustomRestSiteOption).Assembly
     .GetType("BaseLib.Abstracts.CustomRestSiteOptionIconPath", throwOnError: true)!;
 harness.CreateClassProcessor(iconPathPatch).Patch();
 var pigOption = restOptions.OfType<PigTransformRestSiteOption>().Single();
-Assert((string)AccessTools.PropertyGetter(typeof(MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption), "IconPath").Invoke(pigOption, null)! == "res://FunnyFriends/images/piggy.png",
-    "PigTransformRestSiteOption resolves IconPath via BaseLib CustomRestSiteOption");
+var pigSplitOption = restOptions.OfType<PigSplitRestSiteOption>().Single();
+var iconPathGetter = AccessTools.PropertyGetter(typeof(MegaCrit.Sts2.Core.Entities.RestSite.RestSiteOption), "IconPath");
+Assert((string)iconPathGetter.Invoke(pigOption, null)! == "res://FunnyFriends/images/piggy.png"
+    && (string)iconPathGetter.Invoke(pigSplitOption, null)! == "res://FunnyFriends/images/piggy.png",
+    "Both PigTransformRestSiteOption and PigSplitRestSiteOption resolve IconPath via BaseLib CustomRestSiteOption");
 var beforePigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
 bool transformed = await pigOption.OnSelect();
 var afterPigIds = pigPlayer.Relics.OfType<PigRelic>().Select(r => r.Id).ToArray();
 Assert(transformed && afterPigIds.Length == 2
     && afterPigIds[0] != beforePigIds[0]
-    && afterPigIds[1] != beforePigIds[1]
-    && afterPigIds[0] != afterPigIds[1],
-    "PigTransformRestSiteOption replaces all owned PigRelics with distinct random PigRelics");
-var plusOnePig = (PigPlusOne)ModelDb.Relic<PigPlusOne>().ToMutable();
-pigPlayer.AddRelicInternal(plusOnePig);
-Assert(plusOnePig.ModifyDamageAdditive(null, 5m, ValueProp.Move, pigPlayer.Creature, null, null) == 1m
-    && plusOnePig.ModifyBlockAdditive(pigPlayer.Creature, 5m, ValueProp.Move, pigTransformRun.CreateCard<DefendIronclad>(pigPlayer), null) == 1m,
-    "PigPlusOne adds +1 attack damage and +1 card block");
-var noAnswerPig = (PigNoAnswer)ModelDb.Relic<PigNoAnswer>().ToMutable();
-pigPlayer.AddRelicInternal(noAnswerPig);
-await noAnswerPig.BeforeCombatStart();
+    && afterPigIds[1] != beforePigIds[1],
+    "PigTransformRestSiteOption replaces all owned PigRelics with random PigRelics");
+
+// Test PigSplit without Pig404 (+1 Piggy) and with duplicate Pig404 (+2 Piggy max).
+int piggiesBeforeSplit = pigPlayer.Relics.OfType<Piggy>().Count();
+bool split1 = await pigSplitOption.OnSelect();
+Assert(split1 && pigPlayer.Relics.OfType<Piggy>().Count() == piggiesBeforeSplit + 1,
+    "PigSplit grants 1 Piggy by default");
+await RelicCmd.Obtain<Pig404>(pigPlayer);
+await RelicCmd.Obtain<Pig404>(pigPlayer);
+int piggiesBefore404Split = pigPlayer.Relics.OfType<Piggy>().Count();
+bool split2 = await pigSplitOption.OnSelect();
+Assert(split2 && pigPlayer.Relics.OfType<Piggy>().Count() == piggiesBefore404Split + 2,
+    "Pig404 grants +1 extra Piggy on PigSplit, stacking at most once even with duplicates");
+
+// Test updated PigRelics behavior: Pig500Ton, PigGhost (8-turn counter), PigTurtle (first HP loss + retain block), PigStayUpLate.
 pigPlayer.ResetCombatState();
 var pigCombat = new CombatState(runState: pigTransformRun) { CurrentSide = CombatSide.Player };
 pigCombat.AddPlayer(pigPlayer);
 var pigEnemy = pigCombat.CreateCreature(ModelDb.Monster<Pink>().ToMutable(), CombatSide.Enemy, null);
 pigCombat.AddCreature(pigEnemy);
-Assert(noAnswerPig.ModifyDamageCap(pigPlayer.Creature, ValueProp.Move, pigEnemy, null, null) == 1m,
-    "PigNoAnswer caps the first enemy attack damage to 1");
+var pig500 = await RelicCmd.Obtain<Pig500Ton>(pigPlayer);
+int pigCountNow = pigPlayer.Relics.OfType<PigRelic>().Count();
+int enemyHpBefore500 = pigEnemy.CurrentHp;
+var pigCtx = new ThrowingPlayerChoiceContext();
+AccessTools.Property(typeof(PlayerCombatState), "TurnNumber").SetValue(pigPlayer.PlayerCombatState!, 1);
+await pig500.AfterPlayerTurnStart(pigCtx, pigPlayer);
+Assert(pigEnemy.CurrentHp == enemyHpBefore500 - (3 + 3 * pigCountNow),
+    "Pig500Ton deals 3 + 3 per owned PigRelic to all enemies at combat start");
+
+var pigGhost = await RelicCmd.Obtain<PigGhost>(pigPlayer);
+for (int t = 0; t < 7; t++)
+{
+    await pigGhost.BeforeSideTurnStart(pigCtx, CombatSide.Player, [pigPlayer.Creature], pigCombat);
+    await pigGhost.AfterPlayerTurnStartEarly(pigCtx, pigPlayer);
+}
+Assert(pigGhost.TurnsSeen == 7 && (pigPlayer.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.IntangiblePower>()?.Amount ?? 0) == 0,
+    "PigGhost does not grant Intangible before turn 8");
+await pigGhost.BeforeSideTurnStart(pigCtx, CombatSide.Player, [pigPlayer.Creature], pigCombat);
+await pigGhost.AfterPlayerTurnStartEarly(pigCtx, pigPlayer);
+Assert(pigGhost.TurnsSeen == 0 && pigPlayer.Creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.IntangiblePower>()?.Amount == 1,
+    "PigGhost grants 1 Intangible every 8 turns across combats");
+
+var pigTurtle = await RelicCmd.Obtain<PigTurtle>(pigPlayer);
+await pigTurtle.BeforeCombatStart();
+Assert(pigTurtle.ShouldClearBlock(pigPlayer.Creature), "PigTurtle does not retain block before taking HP loss");
+int blockBeforeTurtle = pigPlayer.Creature.Block;
+var pigRunRunningGetter = AccessTools.PropertyGetter(typeof(CombatManager), "IsInProgress");
+harness.Patch(pigRunRunningGetter, prefix: new HarmonyMethod(typeof(EngineStubs), nameof(EngineStubs.Yes)));
+try
+{
+    await pigTurtle.AfterDamageReceived(pigCtx, pigPlayer.Creature,
+        new MegaCrit.Sts2.Core.Entities.Creatures.DamageResult(pigPlayer.Creature, ValueProp.Move) { UnblockedDamage = 5 },
+        ValueProp.Move, pigEnemy, null);
+}
+finally { harness.Unpatch(pigRunRunningGetter, HarmonyPatchType.Prefix, harness.Id); }
+Assert(pigPlayer.Creature.Block == blockBeforeTurtle + 15 && !pigTurtle.ShouldClearBlock(pigPlayer.Creature),
+    "PigTurtle grants 15 Block and prevents block clear next turn on first HP loss");
+await pigTurtle.AfterSideTurnStart(CombatSide.Player, [pigPlayer.Creature], pigCombat);
+Assert(pigTurtle.ShouldClearBlock(pigPlayer.Creature),
+    "PigTurtle clears block-retain flag after next turn start");
 await ZealotAndCookingChecks.Run(harness);
 await WaWeiChecks.Run(harness);
 await CoconutChecks.Run(harness);
