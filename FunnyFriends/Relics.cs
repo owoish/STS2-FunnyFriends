@@ -182,12 +182,25 @@ public sealed class Kitty : FriendRelic
 {
     private bool _usedThisCombat;
     private bool _wasOwnerPartOfLastPlayerTurn = true;
+    private bool _eligibleForExtraTurn;
     private bool _retainBlockForExtraTurn;
 
     public override RelicRarity Rarity => RelicRarity.Shop;
     public override List<(string, string)> Localization => new RelicLoc("猫猫",
         "回合结束时，如果你的[gold]手牌[/gold]中没有[blue]罕见[/blue]或[gold]稀有[/gold]牌，获得一个额外回合，并在该回合保留当前[gold]格挡[/gold]。每场战斗只能触发一次。", "不许凶。");
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.Static(StaticHoverTip.Block)];
+
+    private bool HasNoUncommonOrRareInHand()
+        => !PileType.Hand.GetPile(Owner).Cards.Any(c => c.Rarity is CardRarity.Uncommon or CardRarity.Rare);
+
+    private void RefreshStatus()
+    {
+        bool active = !_usedThisCombat
+            && _wasOwnerPartOfLastPlayerTurn
+            && Owner?.Creature.CombatState is not null
+            && HasNoUncommonOrRareInHand();
+        Status = active ? RelicStatus.Active : RelicStatus.Normal;
+    }
 
     public override Task AfterObtained()
     {
@@ -199,6 +212,7 @@ public sealed class Kitty : FriendRelic
     {
         _usedThisCombat = false;
         _wasOwnerPartOfLastPlayerTurn = true;
+        _eligibleForExtraTurn = false;
         _retainBlockForExtraTurn = false;
         Status = RelicStatus.Normal;
         return Task.CompletedTask;
@@ -211,10 +225,48 @@ public sealed class Kitty : FriendRelic
 
         bool isParticipant = participants.Contains(Owner.Creature);
         if (isParticipant)
+        {
             _retainBlockForExtraTurn = false;
+            _eligibleForExtraTurn = false;
+        }
 
         _wasOwnerPartOfLastPlayerTurn = isParticipant;
-        Status = !_usedThisCombat && _wasOwnerPartOfLastPlayerTurn ? RelicStatus.Active : RelicStatus.Normal;
+        RefreshStatus();
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player == Owner)
+            RefreshStatus();
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw)
+    {
+        if (card.Owner == Owner)
+            RefreshStatus();
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    {
+        if (cardPlay.Card.Owner == Owner)
+            RefreshStatus();
+        return Task.CompletedTask;
+    }
+
+    // ShouldTakeExtraTurnEarly runs in SwitchFromPlayerToEnemySide AFTER FlushPlayerHand has already
+    // emptied the hand, so snapshot end-of-turn hand rarities right before flushing.
+    public override Task BeforeFlushLate(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player != Owner)
+            return Task.CompletedTask;
+
+        _eligibleForExtraTurn = !_usedThisCombat
+            && _wasOwnerPartOfLastPlayerTurn
+            && HasNoUncommonOrRareInHand();
+        Status = _eligibleForExtraTurn ? RelicStatus.Active : RelicStatus.Normal;
         return Task.CompletedTask;
     }
 
@@ -223,7 +275,7 @@ public sealed class Kitty : FriendRelic
         if (_usedThisCombat || !_wasOwnerPartOfLastPlayerTurn || player != Owner)
             return false;
 
-        return !PileType.Hand.GetPile(Owner).Cards.Any(c => c.Rarity is CardRarity.Uncommon or CardRarity.Rare);
+        return _eligibleForExtraTurn;
     }
 
     public override Task AfterTakingExtraTurn(Player player)
@@ -234,6 +286,7 @@ public sealed class Kitty : FriendRelic
         Flash();
         Status = RelicStatus.Normal;
         _usedThisCombat = true;
+        _eligibleForExtraTurn = false;
         _retainBlockForExtraTurn = true;
         return Task.CompletedTask;
     }
@@ -255,6 +308,7 @@ public sealed class Kitty : FriendRelic
     public override Task AfterCombatEnd(CombatRoom _)
     {
         _usedThisCombat = false;
+        _eligibleForExtraTurn = false;
         _retainBlockForExtraTurn = false;
         Status = RelicStatus.Normal;
         return Task.CompletedTask;

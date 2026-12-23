@@ -573,7 +573,8 @@ try
         && alsterRelic.ModifyDamageMultiplicative(alsterEnemy, 10, ValueProp.Move, catPlayer.Creature, null, null) == 1m,
         "Alster increases enemy attack damage taken by 25%");
 
-    // Test Kitty: extra turn if hand has no Uncommon/Rare, retains current Block on extra turn (no bonus energy/draw), once per combat.
+    // Test Kitty: snapshots hand before flush (Uncommon/Rare blocks extra turn even after hand is flushed),
+    // retains current Block on extra turn (no bonus energy/draw), once per combat.
     var kittyRun = NewRun(1);
     var kittyPlayer = kittyRun.Players[0];
     kittyPlayer.ResetCombatState();
@@ -581,13 +582,25 @@ try
     kittyCombat.AddPlayer(kittyPlayer);
     var kittyRelic = (Kitty)ModelDb.Relic<Kitty>().ToMutable();
     kittyPlayer.AddRelicInternal(kittyRelic);
+    var kittyCtx = new ThrowingPlayerChoiceContext();
     await kittyRelic.BeforeCombatStart();
     await kittyRelic.AfterSideTurnStart(CombatSide.Player, [kittyPlayer.Creature], kittyCombat);
     var uncommonInHand = kittyCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.Inflame>(kittyPlayer);
     await CardPileCmd.Add(uncommonInHand, PileType.Hand);
-    Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty does not trigger when hand has an Uncommon card");
-    await CardPileCmd.Add(uncommonInHand, PileType.Discard);
-    await CardPileCmd.Add(kittyCombat.CreateCard<StrikeIronclad>(kittyPlayer), PileType.Hand);
+    await kittyRelic.BeforeFlushLate(kittyCtx, kittyPlayer);
+    await CardPileCmd.Add(uncommonInHand, PileType.Discard); // simulate FlushPlayerHand emptying hand before ShouldTakeExtraTurnEarly
+    Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty does not trigger when hand had an Uncommon card before flush");
+    await kittyRelic.AfterSideTurnStart(CombatSide.Player, [kittyPlayer.Creature], kittyCombat);
+    var rareInHand = kittyCombat.CreateCard<MegaCrit.Sts2.Core.Models.Cards.DemonForm>(kittyPlayer);
+    await CardPileCmd.Add(rareInHand, PileType.Hand);
+    await kittyRelic.BeforeFlushLate(kittyCtx, kittyPlayer);
+    await CardPileCmd.Add(rareInHand, PileType.Discard);
+    Assert(!kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty does not trigger when hand had a Rare card before flush");
+    await kittyRelic.AfterSideTurnStart(CombatSide.Player, [kittyPlayer.Creature], kittyCombat);
+    var strikeInHand = kittyCombat.CreateCard<StrikeIronclad>(kittyPlayer);
+    await CardPileCmd.Add(strikeInHand, PileType.Hand);
+    await kittyRelic.BeforeFlushLate(kittyCtx, kittyPlayer);
+    await CardPileCmd.Add(strikeInHand, PileType.Discard);
     Assert(kittyRelic.ShouldTakeExtraTurnEarly(kittyPlayer), "Kitty triggers extra turn when hand has no Uncommon or Rare cards");
     Assert(kittyRelic.ShouldClearBlock(kittyPlayer.Creature), "Kitty does not retain Block on normal turns");
     await kittyRelic.AfterTakingExtraTurn(kittyPlayer);
@@ -599,7 +612,7 @@ try
         await CardPileCmd.Add(kittyCombat.CreateCard<DefendIronclad>(kittyPlayer), PileType.Draw);
     int kittyEnergyBefore = kittyPlayer.PlayerCombatState!.Energy;
     int kittyHandBefore = PileType.Hand.GetPile(kittyPlayer).Cards.Count;
-    await kittyRelic.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), kittyPlayer);
+    await kittyRelic.AfterPlayerTurnStart(kittyCtx, kittyPlayer);
     Assert(kittyPlayer.PlayerCombatState!.Energy == kittyEnergyBefore
         && PileType.Hand.GetPile(kittyPlayer).Cards.Count == kittyHandBefore,
         "Kitty no longer grants bonus Energy or extra Draw on the extra turn");
@@ -898,6 +911,27 @@ Assert(ModelDb.Relic<Piggy>().Rarity == MegaCrit.Sts2.Core.Entities.Relics.Relic
 var piggyModel = ModelDb.Event<StrandedPiggy>();
 Assert(piggyModel.Acts.Any(a => a.Id == ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Underdocks>().Id),
     "StrandedPiggy targets Act 1 (Underdocks)");
+var piggyActHarness = new Harmony("FunnyFriends.Validation.PiggyAct");
+try
+{
+    BaseLib.Patches.Content.AddActContent.Patch(piggyActHarness);
+    var underdocksAct = (MegaCrit.Sts2.Core.Models.Acts.Underdocks)ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Underdocks>().ToMutable();
+    Assert(underdocksAct.AllEvents.Count(e => e.Id == piggyModel.Id) == 1,
+        "BaseLib registers StrandedPiggy once in Underdocks.AllEvents");
+    underdocksAct.GenerateRooms(new MegaCrit.Sts2.Core.Random.Rng(4242UL), MegaCrit.Sts2.Core.Unlocks.UnlockState.all, true, false);
+    var underdocksRoomSet = (MegaCrit.Sts2.Core.Rooms.RoomSet)AccessTools.Field(typeof(ActModel), "_rooms").GetValue(underdocksAct)!;
+    var underdocksEvents = (List<EventModel>)AccessTools.Field(typeof(MegaCrit.Sts2.Core.Rooms.RoomSet), "events").GetValue(underdocksRoomSet)!;
+    Assert(underdocksEvents.Count(e => e.Id == piggyModel.Id) == 2,
+        "StrandedPiggy appears twice in Underdocks RoomSet.events (2x encounter weight)");
+    var roundTrippedRoomSet = MegaCrit.Sts2.Core.Rooms.RoomSet.FromSave(underdocksRoomSet.ToSave());
+    var roundTrippedEvents = (List<EventModel>)AccessTools.Field(typeof(MegaCrit.Sts2.Core.Rooms.RoomSet), "events").GetValue(roundTrippedRoomSet)!;
+    Assert(roundTrippedEvents.Count(e => e.Id == piggyModel.Id) == 2,
+        "StrandedPiggy 2x weight survives RoomSet ToSave/FromSave cleanly");
+}
+finally
+{
+    piggyActHarness.UnpatchAll(piggyActHarness.Id);
+}
 var piggyRun = NewRun(1);
 var piggyOwner = piggyRun.Players[0];
 int goldBeforePiggy = piggyOwner.Gold;

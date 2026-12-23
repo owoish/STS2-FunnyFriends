@@ -229,3 +229,33 @@ public sealed class StrandedPiggy : CustomEventModel
         }
     }
 }
+
+[HarmonyPatch(typeof(ActModel), nameof(ActModel.GenerateRooms),
+    [typeof(Rng), typeof(MegaCrit.Sts2.Core.Unlocks.UnlockState), typeof(bool), typeof(bool)])]
+internal static class StrandedPiggyDoubleWeightPatch
+{
+    private static readonly System.Reflection.FieldInfo? RoomsField =
+        AccessTools.Field(typeof(ActModel), "_rooms");
+    private static readonly System.Reflection.FieldInfo? EventsField =
+        AccessTools.Field(typeof(MegaCrit.Sts2.Core.Rooms.RoomSet), "events");
+
+    private static void Postfix(ActModel __instance, Rng rng)
+    {
+        if (RoomsField?.GetValue(__instance) is not MegaCrit.Sts2.Core.Rooms.RoomSet roomSet
+            || EventsField?.GetValue(roomSet) is not List<EventModel> events)
+            return;
+
+        var piggy = ModelDb.Event<StrandedPiggy>();
+        if (!events.Contains(piggy))
+            return;
+
+        // Double StrandedPiggy's encounter weight in Underdocks via a deterministic side RNG stream
+        // (without advancing the Act's UpFront RNG). RoomSet.EnsureNextEventIsValid skips the second
+        // copy automatically once StrandedPiggy has been visited.
+        var saved = rng.ToSerializable();
+        ulong seed = saved.state0 ^ saved.state1 ^ (saved.state2 << 13) ^ (saved.state3 >> 7) ^ (ulong)saved.counter;
+        var piggyRng = new Rng(seed, "FunnyFriends.StrandedPiggyWeight");
+        int insertIndex = piggyRng.NextInt(events.Count + 1);
+        events.Insert(insertIndex, piggy);
+    }
+}
